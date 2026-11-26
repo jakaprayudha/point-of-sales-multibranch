@@ -42,7 +42,7 @@
      data-order='<?= $order ? e(json_encode(['id' => (int) $order['id'], 'no' => $order['order_no'], 'customer' => $order['customer_name'], 'dp' => (int) $order['dp_amount'], 'cart' => $order['cart']], JSON_UNESCAPED_UNICODE)) : '' ?>'
      data-csrf="<?= e(csrf_token()) ?>"
      data-discount-limit="<?= $discountLimit ?>"
-     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS, JSON_UNESCAPED_UNICODE)) ?>'>
+     data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS, JSON_UNESCAPED_UNICODE)) ?>'>
 
     <header class="pos-bar">
         <div class="pos-where"><span class="ico-tile sm store"><?= icon('store') ?></span>
@@ -87,8 +87,8 @@
                         </div>
                     </div>
                     <div class="pos-uom" id="it-uom" role="radiogroup" aria-label="Satuan">
-                        <label><input type="radio" name="uom" value="m" checked><span>Meter</span></label>
-                        <label><input type="radio" name="uom" value="yd"><span>Yard</span></label>
+                        <label><input type="radio" name="uom" value="m"<?= Settings::get((int) $user['company_id'], 'default_uom') !== 'yd' ? ' checked' : '' ?>><span>Meter</span></label>
+                        <label><input type="radio" name="uom" value="yd"<?= Settings::get((int) $user['company_id'], 'default_uom') === 'yd' ? ' checked' : '' ?>><span>Yard</span></label>
                         <button type="button" class="btn btn-ghost btn-sm" id="it-whole" title="Jual seluruh sisa roll terpilih">Satu roll</button>
                     </div>
                 </div>

@@ -6,7 +6,7 @@
         <h1>Riwayat Penjualan</h1>
         <p class="muted">Transaksi yang sudah selesai. Harga dan nama barang tersimpan sesuai saat transaksi.</p>
     </div>
-    <?php if (Auth::can('sales.pos.view') && $user['branch']): ?><div class="title-actions"><a class="btn btn-primary" href="/app/sales/pos"><?= icon('scan') ?> Buka POS</a></div><?php endif; ?>
+    <?php if (Auth::can('sales.pos.manage') && $user['branch']): ?><div class="title-actions"><a class="btn btn-primary" href="/app/sales/pos"><?= icon('scan') ?> Buka POS</a></div><?php endif; ?>
 </div>
 
 <section class="stats two">

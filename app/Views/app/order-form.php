@@ -7,7 +7,7 @@
         <p class="muted">Stok direservasi saat pesanan disimpan; roll dipilih otomatis dari yang terlama. Harga dikunci sesuai harga hari ini.</p>
     </div>
 </div>
-<div class="split-layout" id="order-form" data-csrf="<?= e(csrf_token()) ?>" data-shift="<?= $shift ? '1' : '0' ?>">
+<div class="split-layout" id="order-form" data-csrf="<?= e(csrf_token()) ?>" data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>" data-default-uom="<?= e(Settings::get((int) $user['company_id'], 'default_uom')) ?>" data-shift="<?= $shift ? '1' : '0' ?>">
     <section class="panel">
         <div class="pos-search">
             <?= icon('search') ?>

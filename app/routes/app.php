@@ -278,6 +278,9 @@ if (str_starts_with($path, '/app/platform/')) {
 // Cabang, Admin Cabang, pindah cabang, dan Dashboard Cabang.
 require __DIR__ . '/company.php';
 
+// Users & Roles dan System Settings.
+require __DIR__ . '/admin.php';
+
 // Menu Products: katalog, kategori, varian, barcode.
 require __DIR__ . '/products.php';
 

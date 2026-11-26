@@ -7,7 +7,7 @@ $statusLabel = ['open' => ['Aktif', 'info'], 'completed' => ['Selesai', 'ok'], '
         <h1>Sales Orders</h1>
         <p class="muted">Pesanan pelanggan yang belum diambil. Stok direservasi agar tidak terjual ke pelanggan lain. Selesaikan pesanan melalui POS.</p>
     </div>
-    <?php if (Auth::can('sales.orders.view') && $user['branch']): ?><div class="title-actions"><a class="btn btn-primary" href="/app/sales/orders/new"><?= icon('plus') ?> Pesanan Baru</a></div><?php endif; ?>
+    <?php if (Auth::can('sales.orders.manage') && $user['branch']): ?><div class="title-actions"><a class="btn btn-primary" href="/app/sales/orders/new"><?= icon('plus') ?> Pesanan Baru</a></div><?php endif; ?>
 </div>
 <section class="panel">
     <form method="get" action="/app/sales/orders" class="filters">

@@ -109,10 +109,10 @@ final class Modules
             ]],
             'admin' => ['Administration', [
                 'branches' => ['Branches & Warehouses', 'pin', 1, 'Struktur organisasi dan lokasi stok.', ['Buka cabang dan gudang', 'Admin Cabang per cabang', 'Wilayah dan status lokasi'], true],
-                'users' => ['Users & Roles', 'users', 1, 'Pengguna, peran, dan hak akses.', ['Tambah dan nonaktifkan pengguna', 'Peran sesuai PRD', 'Permission per modul, aksi, dan lokasi']],
+                'users' => ['Users & Roles', 'users', 1, 'Pengguna, peran, dan hak akses.', ['Tambah, ubah, dan nonaktifkan pengguna', 'Peran bawaan: Admin Cabang, Kasir, Sales, Auditor, dan lainnya', 'Permission lihat / kelola per menu', 'Batas diskon per peran'], true],
                 'pricing' => ['Pricing & Promotions', 'percent', 4, 'Harga dan promosi.', ['Price list per cabang, pelanggan, atau periode', 'Diskon dan voucher', 'Histori perubahan harga']],
                 'approvals' => ['Approval Settings', 'shield', 5, 'Aturan persetujuan.', ['Limit diskon, void, dan penyesuaian stok', 'Alur persetujuan bertingkat']],
-                'settings' => ['System Settings', 'grid', 1, 'Pengaturan sistem.', ['Profil perusahaan', 'Nomor dokumen', 'Presisi desimal dan satuan dasar']],
+                'settings' => ['System Settings', 'grid', 1, 'Pengaturan sistem.', ['Profil perusahaan untuk struk', 'Awalan nomor dokumen', 'Presisi panjang dan satuan default', 'Batas hari retur'], true],
             ]],
         ];
     }

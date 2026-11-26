@@ -33,7 +33,10 @@
     </section>
 
     <section class="panel" id="shift-form">
-        <?php if ($shift): ?>
+        <?php if (!Auth::can('finance.cash.manage')): ?>
+        <div class="panel-head"><h2>Shift kasir</h2></div>
+        <p class="muted">Anda hanya dapat melihat data kas. Buka dan tutup shift dilakukan kasir atau Admin Cabang.</p>
+        <?php elseif ($shift): ?>
         <div class="panel-head"><h2>Tutup shift</h2></div>
         <form method="post" action="/app/finance/cash" novalidate data-validate data-confirm="Tutup shift sekarang? POS tidak dapat dipakai sampai shift baru dibuka.">
             <?= csrf_field() ?><input type="hidden" name="action" value="close">

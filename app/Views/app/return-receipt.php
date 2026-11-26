@@ -1,8 +1,9 @@
-<?php /** @var array $ret */ ?>
+<?php /** @var array $ret */ $cfg = Settings::all((int) $ret['company_id']); ?>
 <div class="paper">
     <div class="center">
         <h1><?= e($ret['company_name']) ?></h1>
         <p><?= e($ret['branch_name']) ?></p>
+        <?php if ($cfg['tax_id'] !== ''): ?><p class="muted">NPWP <?= e($cfg['tax_id']) ?></p><?php endif; ?>
         <?php if ($ret['branch_address']): ?><p class="muted"><?= e($ret['branch_address']) ?></p><?php endif; ?>
         <p><b>BUKTI RETUR</b></p>
     </div>

@@ -66,19 +66,13 @@ final class Pos
     /** Label untuk tampilan, termasuk uang muka pesanan yang tidak dipilih kasir. */
     public const PAYMENT_LABELS = self::PAYMENT_METHODS + ['dp' => 'Uang muka pesanan'];
 
-    /** Batas hari retur untuk peran cabang. HO Admin tidak dibatasi. */
-    public const RETURN_DAYS = 7;
-
-    /** Batas diskon transaksi (persen dari subtotal) per peran. Di atas batas memerlukan approval (fase berikutnya). */
-    public const DISCOUNT_LIMITS = ['ho_admin' => 100, 'branch_admin' => 10];
-
+    /**
+     * Batas diskon transaksi (persen dari subtotal): nilai terbesar dari peran pengguna, diatur di Users & Roles.
+     * Dibulatkan ke bawah agar tidak melebihi batas.
+     */
     public static function discountLimit(array $user): int
     {
-        $limit = 0;
-        foreach (array_keys($user['roles']) as $code) {
-            $limit = max($limit, self::DISCOUNT_LIMITS[$code] ?? 0);
-        }
-        return $limit;
+        return (int) floor((float) ($user['discount_limit'] ?? 0));
     }
 
     // ------------------------------------------------------------------ Katalog
@@ -315,7 +309,7 @@ final class Pos
         db()->prepare('INSERT INTO document_sequences (company_id, doc_type, scope_key, last_no) VALUES (?, ?, ?, LAST_INSERT_ID(1))
             ON DUPLICATE KEY UPDATE last_no = LAST_INSERT_ID(last_no + 1)')->execute([$companyId, $docType, $scope]);
         $no = (int) db()->lastInsertId();
-        return sprintf('%s/%s/%s/%04d', $docType, $branchCode, $period, $no);
+        return sprintf('%s/%s/%s/%04d', Settings::get($companyId, 'prefix_' . $docType) ?: $docType, $branchCode, $period, $no);
     }
 
     // ------------------------------------------------------------------ Checkout
@@ -399,7 +393,7 @@ final class Pos
                     if (!in_array($uom, ['m', 'yd'], true)) {
                         throw new PosError("Baris $n: satuan harus meter atau yard.");
                     }
-                    $qty = Num::parse($in['qty'] ?? null, $uom === 'yd' ? 2 : 3);
+                    $qty = Num::parse($in['qty'] ?? null, Settings::lengthDecimals($companyId, $uom));
                     if ($qty === null || Num::isZero($qty)) {
                         throw new PosError("Baris $n: panjang tidak valid.");
                     }

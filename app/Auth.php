@@ -40,16 +40,18 @@ final class Auth
             return null;
         }
 
-        $stmt = db()->prepare('SELECT r.code, r.name, r.scope, rp.permission FROM user_roles ur
+        $stmt = db()->prepare('SELECT r.code, r.name, r.scope, r.discount_limit, rp.permission FROM user_roles ur
             JOIN roles r ON r.id = ur.role_id
             LEFT JOIN role_permissions rp ON rp.role_id = r.id
             WHERE ur.user_id = ?');
         $stmt->execute([$id]);
         $user['roles'] = [];
         $user['permissions'] = [];
+        $user['discount_limit'] = 0.0;
         $scopes = [];
         foreach ($stmt->fetchAll() as $row) {
             $user['roles'][$row['code']] = $row['name'];
+            $user['discount_limit'] = max($user['discount_limit'], (float) $row['discount_limit']);
             $scopes[$row['scope']] = true;
             if ($row['permission'] !== null) {
                 $user['permissions'][$row['permission']] = true;
@@ -134,9 +136,12 @@ final class Auth
         if (isset($user['permissions']['*'])) {
             return true;
         }
-        // Izin modul (sales.*) mencakup semua item di dalamnya.
+        // Izin modul (sales.*) mencakup semua item di dalamnya. Izin kelola (.manage) mencakup lihat (.view).
         $module = strtok($permission, '.');
-        return isset($user['permissions'][$permission]) || isset($user['permissions']["$module.*"]);
+        if (isset($user['permissions'][$permission]) || isset($user['permissions']["$module.*"])) {
+            return true;
+        }
+        return str_ends_with($permission, '.view') && isset($user['permissions'][substr($permission, 0, -5) . '.manage']);
     }
 
     /**
@@ -343,6 +348,13 @@ final class Audit
         'company.user_activated' => 'Akun diaktifkan',
         'company.user_deactivated' => 'Akun dinonaktifkan',
         'company.password_reset_sent' => 'Link reset dikirim',
+        'company.user_created' => 'Pengguna dibuat',
+        'company.user_updated' => 'Pengguna diubah',
+        'company.user_password_set' => 'Password sementara diatur',
+        'company.role_created' => 'Peran dibuat',
+        'company.role_updated' => 'Peran diubah',
+        'company.role_deleted' => 'Peran dihapus',
+        'company.settings_updated' => 'Pengaturan sistem diubah',
     ];
 
     public static function label(string $action): string

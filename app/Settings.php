@@ -1,0 +1,162 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Pengaturan per perusahaan (System Settings): profil untuk struk, awalan nomor dokumen,
+ * satuan & presisi panjang, dan kebijakan retur. Nilai yang belum disimpan memakai default.
+ */
+final class Settings
+{
+    /** key => [default, label] */
+    public const DEFAULTS = [
+        'address' => '',
+        'phone' => '',
+        'email' => '',
+        'tax_id' => '',
+        'receipt_footer' => 'Terima kasih atas kunjungan Anda',
+        'prefix_INV' => 'INV',
+        'prefix_SO' => 'SO',
+        'prefix_RTN' => 'RTN',
+        'default_uom' => 'm',
+        'length_decimals' => '3',
+        'return_days' => '7',
+    ];
+
+    public const DOC_TYPES = [
+        'INV' => 'Penjualan (struk)',
+        'SO' => 'Sales order',
+        'RTN' => 'Retur penjualan',
+    ];
+
+    public const LENGTH_DECIMALS = [
+        '1' => '1 desimal (10 cm)',
+        '2' => '2 desimal (1 cm)',
+        '3' => '3 desimal (1 mm)',
+    ];
+
+    /** @var array<int, array<string,string>> */
+    private static array $cache = [];
+
+    /** @return array<string,string> semua pengaturan perusahaan, digabung dengan default */
+    public static function all(int $companyId): array
+    {
+        if (!isset(self::$cache[$companyId])) {
+            $stmt = db()->prepare('SELECT setting_key, value FROM company_settings WHERE company_id = ?');
+            $stmt->execute([$companyId]);
+            $saved = [];
+            foreach ($stmt->fetchAll() as $row) {
+                if (array_key_exists($row['setting_key'], self::DEFAULTS)) {
+                    $saved[$row['setting_key']] = (string) $row['value'];
+                }
+            }
+            self::$cache[$companyId] = $saved + self::DEFAULTS;
+        }
+        return self::$cache[$companyId];
+    }
+
+    public static function get(int $companyId, string $key): string
+    {
+        return self::all($companyId)[$key] ?? (self::DEFAULTS[$key] ?? '');
+    }
+
+    public static function int(int $companyId, string $key): int
+    {
+        return (int) self::get($companyId, $key);
+    }
+
+    /** Desimal maksimum input panjang: meter mengikuti pengaturan, yard paling banyak 2. */
+    public static function lengthDecimals(int $companyId, string $uom): int
+    {
+        $d = max(1, min(3, self::int($companyId, 'length_decimals')));
+        return $uom === 'yd' ? min(2, $d) : $d;
+    }
+
+    /**
+     * Validasi input form pengaturan. Nama perusahaan disimpan di tabel companies.
+     * @return array{0: array<string,string>, 1: array<string,string>} [nilai bersih, error per field]
+     */
+    public static function validate(array $in): array
+    {
+        $v = [];
+        $errors = [];
+        foreach (self::DEFAULTS as $key => $default) {
+            $v[$key] = trim((string) ($in[$key] ?? ''));
+        }
+        $v['company_name'] = trim((string) ($in['company_name'] ?? ''));
+        if ($v['company_name'] === '' || mb_strlen($v['company_name']) > 160) {
+            $errors['company_name'] = 'Nama perusahaan wajib diisi, maksimal 160 karakter.';
+        }
+        if (mb_strlen($v['address']) > 255) {
+            $errors['address'] = 'Alamat maksimal 255 karakter.';
+        }
+        if ($v['phone'] !== '' && !preg_match('/^\+?[0-9 ().-]{6,30}$/D', $v['phone'])) {
+            $errors['phone'] = 'Nomor telepon tidak valid.';
+        }
+        if ($v['email'] !== '' && (!filter_var($v['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($v['email']) > 160)) {
+            $errors['email'] = 'Alamat email tidak valid.';
+        }
+        if (mb_strlen($v['tax_id']) > 40) {
+            $errors['tax_id'] = 'NPWP maksimal 40 karakter.';
+        }
+        if (mb_strlen($v['receipt_footer']) > 200) {
+            $errors['receipt_footer'] = 'Catatan struk maksimal 200 karakter.';
+        }
+        $seen = [];
+        foreach (array_keys(self::DOC_TYPES) as $type) {
+            $k = "prefix_$type";
+            $v[$k] = strtoupper($v[$k]);
+            if (!preg_match('/^[A-Z][A-Z0-9]{1,5}$/D', $v[$k])) {
+                $errors[$k] = 'Awalan 2–6 karakter: huruf besar dan angka, diawali huruf.';
+            } elseif (isset($seen[$v[$k]])) {
+                $errors[$k] = 'Awalan harus berbeda untuk setiap jenis dokumen.';
+            }
+            $seen[$v[$k]] = true;
+        }
+        if (!in_array($v['default_uom'], ['m', 'yd'], true)) {
+            $errors['default_uom'] = 'Pilih satuan meter atau yard.';
+        }
+        if (!isset(self::LENGTH_DECIMALS[$v['length_decimals']])) {
+            $errors['length_decimals'] = 'Pilih presisi panjang.';
+        }
+        if (!preg_match('/^\d{1,3}$/D', $v['return_days']) || (int) $v['return_days'] > 365) {
+            $errors['return_days'] = 'Isi 0–365 hari.';
+        } else {
+            $v['return_days'] = (string) (int) $v['return_days'];
+        }
+        return [$v, $errors];
+    }
+
+    /** Simpan pengaturan dan nama perusahaan. Mengembalikan daftar key yang berubah (untuk audit log). */
+    public static function save(int $companyId, array $values, int $userId): array
+    {
+        $old = self::all($companyId);
+        $stmt = db()->prepare('SELECT name FROM companies WHERE id = ?');
+        $stmt->execute([$companyId]);
+        $oldName = (string) $stmt->fetchColumn();
+
+        $changed = [];
+        $now = now();
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            if ($values['company_name'] !== $oldName) {
+                $pdo->prepare('UPDATE companies SET name = ?, updated_at = ? WHERE id = ?')->execute([$values['company_name'], $now, $companyId]);
+                $changed[] = 'company_name';
+            }
+            $up = $pdo->prepare('INSERT INTO company_settings (company_id, setting_key, value, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
+                ON DUPLICATE KEY UPDATE value = VALUES(value), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)');
+            foreach (array_keys(self::DEFAULTS) as $key) {
+                if ($values[$key] !== $old[$key]) {
+                    $up->execute([$companyId, $key, $values[$key], $userId, $now]);
+                    $changed[] = $key;
+                }
+            }
+            $pdo->commit();
+        } catch (Throwable $ex) {
+            $pdo->rollBack();
+            throw $ex;
+        }
+        unset(self::$cache[$companyId]);
+        return $changed;
+    }
+}

@@ -5,6 +5,8 @@
     if (!root) return;
     var $ = function (id) { return document.getElementById(id); };
     var csrf = root.dataset.csrf;
+    var lenDec = parseInt(root.dataset.lengthDecimals, 10) || 3;
+    var defaultUom = root.dataset.defaultUom === 'yd' ? 'yd' : 'm';
     var lines = [];
     var results = [];
     var timer = null, seq = 0;
@@ -28,7 +30,7 @@
             var pcs = milli(l.qty, 0);
             return pcs === null ? null : (pcs / 1000) * l.price;
         }
-        var m = milli(l.qty, l.uom === 'yd' ? 2 : 3);
+        var m = milli(l.qty, l.uom === 'yd' ? Math.min(2, lenDec) : lenDec);
         if (m === null) return null;
         var mm = l.uom === 'yd' ? Math.floor((m * 9144 + 5000) / 10000) : m;
         return Math.floor((l.price * mm + 500) / 1000);
@@ -58,7 +60,7 @@
         var b = ev.target.closest('.pos-result');
         if (!b) return;
         var r = results[+b.dataset.i];
-        lines.push({ variant_id: r.id, label: r.label, sku: r.sku, mode: r.sell_mode, uom: r.sell_mode === 'length' ? 'm' : 'pcs',
+        lines.push({ variant_id: r.id, label: r.label, sku: r.sku, mode: r.sell_mode, uom: r.sell_mode === 'length' ? defaultUom : 'pcs',
             qty: '1', price: Math.round(r.price), stock: r.stock });
         $('of-results').hidden = true;
         $('of-q').value = '';

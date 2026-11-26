@@ -217,7 +217,7 @@ if ($path === '/app/platform/users') {
     }
 
     $companies = $pdo->query('SELECT id, name FROM companies ORDER BY name')->fetchAll();
-    $roleOptions = ['super_admin' => 'Super Admin', 'ho_admin' => 'HO Admin', 'branch_admin' => 'Admin Cabang', 'warehouse_admin' => 'Admin Gudang'];
+    $roleOptions = ['super_admin' => 'Super Admin'] + array_map(fn ($r) => $r[0], Company::systemRoles());
     $filter = [
         'q' => mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 80),
         'company' => (string) ($_GET['company'] ?? ''),

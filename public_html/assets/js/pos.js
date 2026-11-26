@@ -11,6 +11,8 @@
     var csrf = root.dataset.csrf;
     var methods = JSON.parse(root.dataset.methods);
     var discountLimit = parseInt(root.dataset.discountLimit, 10) || 0;
+    var lenDec = parseInt(root.dataset.lengthDecimals, 10) || 3;          // presisi panjang (System Settings)
+    function decFor(uom) { return uom === 'yd' ? Math.min(2, lenDec) : lenDec; }
     // Pesanan yang sedang diproses: barangnya masuk keranjang (terkunci) dan uang muka dihitung sebagai sudah dibayar.
     var order = root.dataset.order ? JSON.parse(root.dataset.order) : null;
     var orderParam = order ? 'order=' + order.id : '';
@@ -216,7 +218,7 @@
     document.querySelectorAll('.qty-step').forEach(function (b) {
         b.addEventListener('click', function () {
             var input = $('it-qty'), isLen = state.variant && state.variant.sell_mode === 'length';
-            var milli = parseMilli(input.value, 3) || 0;
+            var milli = parseMilli(input.value, lenDec) || 0;
             var step = isLen ? 500 : 1000;   // 0,5 m atau 1 pcs
             milli = Math.max(step, milli + step * +b.dataset.step);
             input.value = isLen ? (milli / 1000).toLocaleString('id-ID', { maximumFractionDigits: 3 }) : String(milli / 1000);
@@ -227,7 +229,8 @@
         var r = state.variant.rolls.filter(function (x) { return x.id === state.rollId; })[0];
         if (!r) return;
         document.querySelector('#it-uom input[value="m"]').checked = true;
-        $('it-qty').value = (rollLeft(r) / 1000).toLocaleString('id-ID', { maximumFractionDigits: 3 });
+        var unit = Math.pow(10, 3 - lenDec), whole = Math.floor(rollLeft(r) / unit) * unit;
+        $('it-qty').value = (whole / 1000).toLocaleString('id-ID', { maximumFractionDigits: lenDec });
         updateItem();
     });
 
@@ -244,8 +247,8 @@
                 price: v.priceInt, total: v.priceInt * pcs, allocs: [], text: pcs + ' pcs × ' + money(v.priceInt) };
         }
         var uom = document.querySelector('#it-uom input:checked').value;
-        var milli = parseMilli($('it-qty').value, uom === 'yd' ? 2 : 3);
-        if (!milli) return { error: 'Panjang tidak valid. Contoh: 2,75' };
+        var milli = parseMilli($('it-qty').value, decFor(uom));
+        if (!milli) return { error: 'Panjang tidak valid, maksimal ' + decFor(uom) + ' desimal. Contoh: 2,75' };
         var mm = baseMm(milli, uom);
         // Alokasi: roll terpilih lebih dulu, sisanya dari roll lain (urutan terlama).
         var order = v.rolls.slice().sort(function (a, b) { return (b.id === state.rollId) - (a.id === state.rollId); });
@@ -259,7 +262,7 @@
         });
         if (!state.rollId) return { error: 'Tidak ada roll tersedia untuk barang ini.' };
         if (need > 0) return { error: 'Stok tidak cukup: total sisa semua roll ' + len(mm - need) + '.' };
-        var qtyText = uom === 'yd' ? decimalStr(milli, 2) : decimalStr(milli, 3);
+        var qtyText = decimalStr(milli, decFor(uom));
         var shown = (milli / 1000).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + (uom === 'yd' ? ' yd' : ' m');
         return { variant_id: v.id, label: v.label, sku: v.sku, sell_mode: 'length', uom: uom, qty: qtyText, mm: mm,
             price: v.priceInt, total: lineTotal(v.priceInt, mm), allocs: allocs,

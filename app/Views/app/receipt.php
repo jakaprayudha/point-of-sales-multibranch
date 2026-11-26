@@ -1,8 +1,9 @@
-<?php /** @var array $sale */ ?>
+<?php /** @var array $sale */ $cfg = Settings::all((int) $sale['company_id']); ?>
 <div class="paper">
     <div class="center">
         <h1><?= e($sale['company_name']) ?></h1>
         <p><?= e($sale['branch_name']) ?></p>
+        <?php if ($cfg['tax_id'] !== ''): ?><p class="muted">NPWP <?= e($cfg['tax_id']) ?></p><?php endif; ?>
         <?php if ($sale['branch_address']): ?><p class="muted"><?= e($sale['branch_address']) ?></p><?php endif; ?>
         <?php if ($sale['branch_phone']): ?><p class="muted">Telp <?= e($sale['branch_phone']) ?></p><?php endif; ?>
     </div>
@@ -32,7 +33,7 @@
     <?php endforeach; ?>
     <div class="row"><span>Kembali</span><span><?= Num::format($sale['change_amount']) ?></span></div>
     <hr>
-    <p class="center">Terima kasih atas kunjungan Anda</p>
+    <?php if ($cfg['receipt_footer'] !== ''): ?><p class="center"><?= e($cfg['receipt_footer']) ?></p><?php endif; ?>
     <p class="center muted">Kain yang sudah dipotong mengikuti kebijakan retur toko.</p>
 </div>
 <div class="actions">

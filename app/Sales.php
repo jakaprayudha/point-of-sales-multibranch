@@ -148,8 +148,9 @@ final class Sales
             return 'Transaksi sudah dibatalkan (void).';
         }
         $days = (time() - strtotime($sale['created_at'])) / 86400;
-        if ($days > Pos::RETURN_DAYS && !isset($user['roles']['ho_admin'])) {
-            return 'Batas retur ' . Pos::RETURN_DAYS . ' hari sudah lewat. Retur di luar kebijakan hanya dapat diproses Admin HO.';
+        $limit = Settings::int((int) $user['company_id'], 'return_days');
+        if ($days > $limit && $user['scope'] !== 'company') {
+            return "Batas retur $limit hari sudah lewat. Retur di luar kebijakan hanya dapat diproses kantor pusat.";
         }
         return null;
     }
@@ -349,7 +350,7 @@ final class Sales
                     if (!in_array($uom, ['m', 'yd'], true)) {
                         throw new PosError("Baris $n: satuan harus meter atau yard.");
                     }
-                    $qty = Num::parse($in['qty'] ?? null, $uom === 'yd' ? 2 : 3);
+                    $qty = Num::parse($in['qty'] ?? null, Settings::lengthDecimals((int) $user['company_id'], $uom));
                     $base = $qty !== null ? ($uom === 'yd' ? Num::round(bcmul($qty, Num::METERS_PER_YARD, 6), 3) : $qty) : null;
                 } else {
                     $uom = 'pcs';

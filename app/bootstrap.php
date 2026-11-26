@@ -27,4 +27,6 @@ require __DIR__ . '/Sales.php';
 require __DIR__ . '/Demo.php';
 require __DIR__ . '/Barcode.php';
 require __DIR__ . '/Catalog.php';
+require __DIR__ . '/Settings.php';
+require __DIR__ . '/Users.php';
 require __DIR__ . '/view_helpers.php';

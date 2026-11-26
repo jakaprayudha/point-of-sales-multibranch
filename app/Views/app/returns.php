@@ -7,7 +7,7 @@ $total = array_reduce($returns, fn ($c, $r) => bcadd($c, $r['refund_amount'], 2)
         <h1>Retur Penjualan</h1>
         <p class="muted">Retur penuh atau sebagian yang merujuk transaksi asal. Barang kondisi baik kembali ke roll atau stok asalnya.</p>
     </div>
-    <?php if (Auth::can('sales.returns.view') && $user['branch']): ?><div class="title-actions"><a class="btn btn-primary" href="/app/sales/returns/new"><?= icon('plus') ?> Retur Baru</a></div><?php endif; ?>
+    <?php if (Auth::can('sales.returns.manage') && $user['branch']): ?><div class="title-actions"><a class="btn btn-primary" href="/app/sales/returns/new"><?= icon('plus') ?> Retur Baru</a></div><?php endif; ?>
 </div>
 
 <section class="stats two">

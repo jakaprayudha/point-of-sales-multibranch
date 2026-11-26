@@ -59,7 +59,34 @@ php database/create-super-admin.php --name="Nama Lengkap" --username=nama --emai
 ```
 Password diminta lewat input, bukan ditulis di perintah.
 
-Permission berformat `grup.item.view`, misalnya `sales.pos.view`; `grup.*` berarti seluruh item di grup itu. Super Admin memiliki `platform.*`. Login, logout, perubahan password, serta aksi di menu Platform dicatat di tabel `audit_logs`.
+Permission berformat `grup.item.view` (lihat) atau `grup.item.manage` (kelola, sudah termasuk lihat), misalnya `sales.pos.manage`; `grup.*` berarti seluruh item di grup itu. Lihat berarti boleh membuka menu dan datanya. Kelola diperlukan untuk transaksi dan perubahan: checkout POS, buka/tutup shift, void, retur, pesanan, master data, pengguna, dan pengaturan. Super Admin memiliki `platform.*`. Login, logout, perubahan password, serta aksi di menu Platform dicatat di tabel `audit_logs`.
+
+## Fase 1: Users & Roles dan System Settings
+| Alamat | Fungsi |
+|---|---|
+| `/app/admin/users` | Daftar pengguna perusahaan dengan filter peran, lokasi, dan status. Tab **Peran & Hak Akses** menampilkan semua peran. |
+| `/app/admin/users/new`, `/{id}` | Buat atau ubah pengguna: peran, lokasi yang ditugaskan, aktif/nonaktif, link reset, password sementara, dan riwayat aktivitas akun. |
+| `/app/admin/users/roles/new`, `/{id}` | Peran kustom: cakupan (seluruh perusahaan atau lokasi), batas diskon POS, dan matriks hak akses Tidak/Lihat/Kelola per menu. |
+| `/app/admin/settings` | Profil perusahaan untuk struk (nama, NPWP, catatan kaki), awalan nomor dokumen, satuan default dan presisi panjang, serta batas hari retur. |
+
+Peran bawaan mengikuti PRD bab 14 dan dibuat otomatis untuk setiap perusahaan:
+
+| Peran | Cakupan | Akses | Diskon |
+|---|---|---|---|
+| HO Admin | Perusahaan | Semua menu (dikunci) | 100% |
+| Admin Cabang | Lokasi | Penjualan lengkap, termasuk void dan retur | 10% |
+| Admin Gudang | Lokasi | Pembelian dan stok | 0% |
+| Kasir | Lokasi | POS dan shift. Riwayat, pesanan, dan retur hanya lihat | 5% |
+| Sales | Lokasi | Pesanan dan pelanggan | 0% |
+| Auditor | Perusahaan | Semua menu, hanya lihat | 0% |
+
+Pengaman:
+- Pengguna tidak dapat mengubah peran dan lokasinya sendiri, dan tidak dapat menonaktifkan akunnya sendiri.
+- Perusahaan selalu memiliki minimal satu Admin HO aktif.
+- Mengubah peran atau lokasi, menonaktifkan akun, atau mengatur password sementara langsung mengakhiri sesi pengguna tersebut.
+- Perubahan hak akses dan batas diskon pada peran berlaku pada permintaan berikutnya, tanpa perlu login ulang.
+- Semua perubahan tercatat di audit log.
+- Awalan nomor dokumen boleh diubah. Nomor urut tetap berlanjut, sehingga tidak ada nomor ganda.
 
 ## Fase 1: Products
 | Alamat | Fungsi |

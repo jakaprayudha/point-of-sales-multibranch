@@ -165,3 +165,38 @@
         if (sidebar && sidebar.classList.contains('open')) setSidebar(false);
     });
 })();
+
+/* Users & Roles dan System Settings. */
+(function () {
+    'use strict';
+    // Peran cakupan perusahaan tidak memakai penugasan lokasi.
+    var role = document.querySelector('[data-role-select]');
+    if (role) {
+        var sync = function () {
+            var opt = role.options[role.selectedIndex];
+            var loc = document.querySelector('[data-locations]');
+            if (loc) loc.hidden = !!opt && opt.dataset.scope === 'company';
+            var desc = document.querySelector('[data-role-desc]');
+            if (desc && opt && opt.value) desc.textContent = opt.dataset.desc || '';
+        };
+        role.addEventListener('change', sync);
+    }
+    // Matriks hak akses: "Akses penuh grup" mengunci pilihan per menu.
+    document.querySelectorAll('[data-group-all]').forEach(function (box) {
+        box.addEventListener('change', function () {
+            box.closest('tbody').querySelectorAll('input[type=radio]').forEach(function (r) {
+                r.disabled = box.checked;
+                if (box.checked && r.value === 'manage') r.checked = true;
+            });
+        });
+    });
+    // Contoh nomor dokumen mengikuti awalan yang diketik.
+    document.querySelectorAll('[data-prefix-sample]').forEach(function (input) {
+        input.addEventListener('input', function () {
+            var el = document.querySelector('[data-sample="' + input.dataset.prefixSample + '"]');
+            if (!el) return;
+            var rest = el.textContent.split('/').slice(1).join('/');
+            el.textContent = (input.value.toUpperCase() || input.dataset.prefixSample) + '/' + rest;
+        });
+    });
+})();

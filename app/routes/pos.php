@@ -33,8 +33,11 @@ $saleScope = fn (array $user): ?array => $user['branch'] ? [(int) $user['branch'
 // ---------------------------------------------------------------- POS
 if ($path === '/app/sales/pos') {
     [$user, $branch] = $storeContext('sales', 'pos');
-    $shift = Pos::openShift($user, (int) $branch['id']);
     $module = Modules::find('sales', 'pos');
+    if (!Auth::can('sales.pos.manage')) {
+        $appPage('forbidden', 'Akses Ditolak', compact('user', 'module'), 403);
+    }
+    $shift = Pos::openShift($user, (int) $branch['id']);
     $hasProducts = Demo::hasProducts((int) $user['company_id']);
     $order = null;
     if (isset($_GET['order'])) {
@@ -74,7 +77,7 @@ if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\
         json_response(['error' => 'Sesi berakhir. Silakan login kembali.'], 401);
     }
     $canPick = Auth::can('sales.pos.view') || Auth::can('sales.orders.view');
-    if (!$canPick || $user['branch'] === null || $user['must_change_password'] || ($path === '/app/sales/pos/checkout' && !Auth::can('sales.pos.view'))) {
+    if (!$canPick || $user['branch'] === null || $user['must_change_password'] || ($path === '/app/sales/pos/checkout' && !Auth::can('sales.pos.manage'))) {
         json_response(['error' => 'Fitur ini hanya dapat dipakai di cabang yang dipilih.'], 403);
     }
     $companyId = (int) $user['company_id'];
@@ -113,6 +116,9 @@ if ($path === '/app/finance/cash') {
     $shift = Pos::openShift($user, $branchId);
     $errors = [];
 
+    if ($method === 'POST' && !Auth::can('finance.cash.manage')) {
+        $appPage('forbidden', 'Akses Ditolak', compact('user', 'module'), 403);
+    }
     if ($method === 'POST') {
         $action = input('action');
         if ($action === 'open' && !$shift) {
@@ -172,6 +178,9 @@ if ($path === '/app/sales/history' || preg_match('#^/app/sales/history/(\d+)$#',
         }
         if ($method === 'POST' && input('action') === 'void') {
             try {
+                if (!Auth::can('sales.history.manage')) {
+                    throw new PosError('Anda tidak memiliki izin untuk void transaksi. Minta Admin Cabang atau kepala cabang.');
+                }
                 Sales::void($user, (int) $sale['id'], input('reason'));
                 Audit::log('sales.void', $companyId, (int) $user['id'], 'sale', (string) $sale['id'], ['sale_no' => $sale['sale_no'], 'reason' => input('reason')]);
                 flash('success', "Transaksi {$sale['sale_no']} dibatalkan. Stok sudah dikembalikan.");
@@ -254,6 +263,9 @@ if ($path === '/app/sales/returns' || preg_match('#^/app/sales/returns/(new|\d+)
     $scope = $saleScope($user);
 
     // Form retur dari transaksi asal.
+    if ($sub === 'new' && !Auth::can('sales.returns.manage')) {
+        $appPage('forbidden', 'Akses Ditolak', compact('user', 'module'), 403);
+    }
     if ($sub === 'new') {
         $shift = Pos::openShift($user, (int) $branch['id']);
         $sale = Pos::findSale($companyId, (int) ($_GET['sale'] ?? $_POST['sale_id'] ?? 0), [(int) $branch['id']]);
@@ -346,6 +358,9 @@ if ($path === '/app/sales/orders' || preg_match('#^/app/sales/orders/(new|\d+)$#
     $companyId = (int) $user['company_id'];
     $scope = $saleScope($user);
 
+    if ($sub === 'new' && !Auth::can('sales.orders.manage')) {
+        $appPage('forbidden', 'Akses Ditolak', compact('user', 'module'), 403);
+    }
     if ($sub === 'new') {
         $shift = Pos::openShift($user, (int) $branch['id']);
         if ($method === 'POST') {
@@ -371,6 +386,9 @@ if ($path === '/app/sales/orders' || preg_match('#^/app/sales/orders/(new|\d+)$#
         $shift = $inBranch ? Pos::openShift($user, (int) $order['branch_id']) : null;
         if ($method === 'POST' && input('action') === 'cancel') {
             try {
+                if (!Auth::can('sales.orders.manage')) {
+                    throw new PosError('Anda tidak memiliki izin untuk membatalkan pesanan.');
+                }
                 if (!$inBranch) {
                     throw new PosError('Masuk ke cabang pesanan ini untuk membatalkannya.');
                 }

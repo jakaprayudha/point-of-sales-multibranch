@@ -6,7 +6,7 @@
     <div>
         <p class="eyebrow"><a href="/app/sales/returns">← Retur Penjualan</a></p>
         <h1>Retur baru</h1>
-        <p class="muted">Batas retur <?= Pos::RETURN_DAYS ?> hari sejak transaksi. Kain potong dihitung dalam meter. Dana dikembalikan proporsional, termasuk potongan diskon transaksi.</p>
+        <p class="muted">Batas retur <?= Settings::int((int) $user['company_id'], 'return_days') ?> hari sejak transaksi. Kain potong dihitung dalam meter. Dana dikembalikan proporsional, termasuk potongan diskon transaksi.</p>
     </div>
 </div>
 

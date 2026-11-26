@@ -28,9 +28,26 @@ final class Company
         'products.catalog.view', 'products.variants.view', 'products.barcode.view',
         'sales.*',
         'customers.*',
-        'finance.cash.view',
+        'finance.cash.manage',
         'transfers.*',
         'reports.sales.view',
+    ];
+
+    /** Kasir: POS dan shift kasir. Void dan retur diproses Admin Cabang. */
+    public const CASHIER_PERMISSIONS = [
+        'overview.cabang.view',
+        'products.catalog.view', 'products.variants.view',
+        'sales.pos.manage', 'sales.history.view', 'sales.orders.view', 'sales.returns.view',
+        'finance.cash.manage',
+        'customers.list.view',
+    ];
+
+    /** Sales: pelanggan dan pesanan. */
+    public const SALES_PERMISSIONS = [
+        'overview.cabang.view',
+        'products.catalog.view', 'products.variants.view',
+        'sales.orders.manage', 'sales.history.view',
+        'customers.*',
     ];
 
     /** Admin Gudang: pembelian dan stok di gudangnya. */
@@ -56,14 +73,31 @@ final class Company
         return self::kind($type) === 'store' ? 'branch_admin' : 'warehouse_admin';
     }
 
-    /** Peran bawaan perusahaan: code => [nama, cakupan, permission]. */
+    /** Peran bawaan perusahaan (PRD bab 14): code => [nama, cakupan, permission, batas diskon %, deskripsi]. */
     public static function systemRoles(): array
     {
+        $allViews = [];
+        foreach (Modules::clientGroups() as $g) {
+            foreach (array_keys(Modules::all()[$g][1]) as $item) {
+                $allViews[] = "$g.$item.view";
+            }
+        }
         return [
-            'ho_admin' => ['HO Admin', 'company', array_map(fn ($g) => "$g.*", Modules::clientGroups())],
-            'branch_admin' => ['Admin Cabang', 'branch', self::BRANCH_ADMIN_PERMISSIONS],
-            'warehouse_admin' => ['Admin Gudang', 'branch', self::WAREHOUSE_ADMIN_PERMISSIONS],
+            'ho_admin' => ['HO Admin', 'company', array_map(fn ($g) => "$g.*", Modules::clientGroups()), 100, 'Master data dan operasional pusat, akses penuh perusahaan.'],
+            'branch_admin' => ['Admin Cabang', 'branch', self::BRANCH_ADMIN_PERMISSIONS, 10, 'Operasional penjualan cabang, termasuk void dan retur.'],
+            'warehouse_admin' => ['Admin Gudang', 'branch', self::WAREHOUSE_ADMIN_PERMISSIONS, 0, 'Pembelian dan stok di gudang.'],
+            'cashier' => ['Kasir', 'branch', self::CASHIER_PERMISSIONS, 5, 'POS dan shift kasir.'],
+            'sales' => ['Sales', 'branch', self::SALES_PERMISSIONS, 0, 'Pelanggan dan pesanan.'],
+            'auditor' => ['Auditor', 'company', $allViews, 0, 'Hanya lihat seluruh data perusahaan, tanpa dapat mengubah atau bertransaksi.'],
         ];
+    }
+
+    /** Pastikan semua peran bawaan ada (perusahaan lama dibuat sebelum peran baru ditambahkan). */
+    public static function ensureSystemRoles(int $companyId): void
+    {
+        foreach (array_keys(self::systemRoles()) as $code) {
+            self::ensureRole($companyId, $code);
+        }
     }
 
     /** Ambil ID peran bawaan perusahaan; buat bila belum ada (untuk perusahaan lama). */
@@ -75,9 +109,9 @@ final class Company
         if ($id > 0) {
             return $id;
         }
-        [$name, $scope, $permissions] = self::systemRoles()[$code];
-        db()->prepare('INSERT INTO roles (company_id, code, name, scope, is_system, created_at) VALUES (?, ?, ?, ?, 1, ?)')
-            ->execute([$companyId, $code, $name, $scope, now()]);
+        [$name, $scope, $permissions, $discount, $description] = self::systemRoles()[$code];
+        db()->prepare('INSERT INTO roles (company_id, code, name, description, scope, discount_limit, is_system, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?)')
+            ->execute([$companyId, $code, $name, $description, $scope, $discount, now()]);
         $id = (int) db()->lastInsertId();
         $grant = db()->prepare('INSERT INTO role_permissions (role_id, permission) VALUES (?, ?)');
         foreach ($permissions as $permission) {

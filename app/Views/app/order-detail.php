@@ -9,7 +9,7 @@ $hasDp = (float) $order['dp_amount'] > 0; ?>
         <h1 class="mono-title"><?= e($order['order_no']) ?></h1>
         <p class="muted"><?= e($order['customer_name']) ?><?= $order['customer_phone'] ? ' · ' . e($order['customer_phone']) : '' ?> · <?= e($order['branch_name']) ?> · dibuat <?= e(format_datetime($order['created_at'])) ?> oleh <?= e($order['created_by_name']) ?></p>
     </div>
-    <?php if ($order['status'] === 'open' && $inBranch && Auth::can('sales.pos.view')): ?>
+    <?php if ($order['status'] === 'open' && $inBranch && Auth::can('sales.pos.manage')): ?>
     <div class="title-actions"><a class="btn btn-primary" href="/app/sales/pos?order=<?= (int) $order['id'] ?>"><?= icon('scan') ?> Proses di POS</a></div>
     <?php elseif ($order['status'] === 'completed' && $order['sale_id']): ?>
     <div class="title-actions"><a class="btn btn-ghost" href="/app/sales/history/<?= (int) $order['sale_id'] ?>"><?= icon('receipt') ?> <?= e($order['sale_no']) ?></a></div>
@@ -55,7 +55,9 @@ $hasDp = (float) $order['dp_amount'] > 0; ?>
         <?php if ($order['status'] === 'open'): ?>
         <section class="panel">
             <div class="panel-head"><h2>Batalkan pesanan</h2></div>
-            <?php if (!$inBranch): ?>
+            <?php if (!Auth::can('sales.orders.manage')): ?>
+            <p class="muted">Anda tidak memiliki izin membatalkan pesanan.</p>
+            <?php elseif (!$inBranch): ?>
             <p class="muted">Masuk ke cabang pesanan ini untuk membatalkannya.</p>
             <?php else: ?>
             <form method="post" action="/app/sales/orders/<?= (int) $order['id'] ?>" novalidate data-validate data-confirm="Batalkan pesanan <?= e($order['order_no']) ?>? Reservasi stok akan dilepas.">

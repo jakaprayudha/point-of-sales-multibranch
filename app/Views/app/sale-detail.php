@@ -15,7 +15,7 @@ $hasReturnable = array_filter($sale['lines'], fn ($l) => bccomp($l['base_qty'], 
             <?php if ($sale['order_no']): ?> · Pesanan <a href="/app/sales/orders/<?= (int) $sale['order_id'] ?>" class="mono"><?= e($sale['order_no']) ?></a><?php endif; ?></p>
     </div>
     <div class="title-actions">
-        <?php if (!$isVoid && $inBranch && !$returnBlocker && $hasReturnable && Auth::can('sales.returns.view')): ?>
+        <?php if (!$isVoid && $inBranch && !$returnBlocker && $hasReturnable && Auth::can('sales.returns.manage')): ?>
         <a class="btn btn-ghost" href="/app/sales/returns/new?sale=<?= (int) $sale['id'] ?>"><?= icon('swap') ?> Retur</a>
         <?php endif; ?>
         <a class="btn btn-primary" href="/app/sales/receipt/<?= (int) $sale['id'] ?>?print=1" target="_blank" rel="noopener"><?= icon('receipt') ?> Cetak Struk</a>
@@ -77,7 +77,7 @@ $hasReturnable = array_filter($sale['lines'], fn ($l) => bccomp($l['base_qty'], 
             </dl>
         </section>
 
-        <?php if (!$isVoid && Auth::can('sales.history.view')): ?>
+        <?php if (!$isVoid && Auth::can('sales.history.manage')): ?>
         <section class="panel">
             <div class="panel-head"><h2>Void transaksi</h2></div>
             <?php if ($voidBlocker): ?>
