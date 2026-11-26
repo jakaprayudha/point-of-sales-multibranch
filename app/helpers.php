@@ -30,14 +30,19 @@ function asset(string $path): string
     return '/assets/' . $path . (is_file($file) ? '?v=' . filemtime($file) : '');
 }
 
-function render(string $page, array $meta, array $data = [], int $status = 200): void
+/**
+ * Render view di dalam layout.
+ * $page tanpa "/" diambil dari Views/pages, dengan "/" diambil relatif dari Views.
+ */
+function render(string $page, array $meta, array $data = [], int $status = 200, string $layout = 'layout'): void
 {
     http_response_code($status);
+    $file = str_contains($page, '/') ? $page : "pages/$page";
     extract($data, EXTR_SKIP);
     ob_start();
-    require __DIR__ . "/Views/pages/{$page}.php";
+    require __DIR__ . "/Views/{$file}.php";
     $content = ob_get_clean();
-    require __DIR__ . '/Views/layout.php';
+    require __DIR__ . "/Views/{$layout}.php";
 }
 
 function redirect(string $path, int $status = 303): never
@@ -51,13 +56,27 @@ function start_session(): void
     if (session_status() === PHP_SESSION_ACTIVE) {
         return;
     }
+    // Simpan sesi di folder sendiri, bukan folder sementara bersama milik hosting.
+    $dir = __DIR__ . '/../storage/sessions';
+    if (is_dir($dir) && is_writable($dir)) {
+        session_save_path($dir);
+    }
+    session_name('joinner_session');
+    ini_set('session.use_strict_mode', '1');
+    ini_set('session.gc_maxlifetime', '28800');
     session_set_cookie_params([
         'httponly' => true,
         'samesite' => 'Lax',
-        'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        'secure' => is_https(),
         'path' => '/',
     ]);
     session_start();
+}
+
+function is_https(): bool
+{
+    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || ($_SERVER['SERVER_PORT'] ?? '') === '443';
 }
 
 function csrf_token(): string
@@ -65,24 +84,52 @@ function csrf_token(): string
     return $_SESSION['csrf'] ??= bin2hex(random_bytes(32));
 }
 
+function csrf_field(): string
+{
+    return '<input type="hidden" name="csrf" value="' . e(csrf_token()) . '">';
+}
+
+function csrf_valid(): bool
+{
+    $token = $_POST['csrf'] ?? '';
+    return is_string($token) && isset($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $token);
+}
+
+/** Simpan pesan untuk request berikutnya, atau ambil (sekali pakai) bila $message null. */
+function flash(string $key, ?string $message = null): ?string
+{
+    if ($message !== null) {
+        $_SESSION['flash'][$key] = $message;
+        return null;
+    }
+    $value = $_SESSION['flash'][$key] ?? null;
+    unset($_SESSION['flash'][$key]);
+    return $value;
+}
+
+/** Ambil string dari $_POST dengan aman (bukan array, UTF-8 valid, dipangkas). */
+function input(string $key): string
+{
+    $value = $_POST[$key] ?? '';
+    return is_string($value) && mb_check_encoding($value, 'UTF-8') ? trim($value) : '';
+}
+
+function ip_hash(): string
+{
+    return hash_hmac('sha256', $_SERVER['REMOTE_ADDR'] ?? '', (string) config('app_key'));
+}
+
+function now(): string
+{
+    return date('Y-m-d H:i:s');
+}
+
 function db(): PDO
 {
     static $pdo = null;
-    if ($pdo !== null) {
-        return $pdo;
-    }
-    $pdo = new PDO((string) config('db.dsn'), config('db.user'), config('db.pass'), [
+    return $pdo ??= new PDO((string) config('db.dsn'), config('db.user'), config('db.pass'), [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
-    if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
-        $pdo->exec('CREATE TABLE IF NOT EXISTS leads (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, lead_code TEXT NOT NULL UNIQUE,
-            full_name TEXT NOT NULL, company_name TEXT NOT NULL, job_title TEXT NOT NULL,
-            email TEXT NOT NULL, phone TEXT NOT NULL, branch_range TEXT NOT NULL,
-            sku_estimate TEXT, main_need TEXT NOT NULL, notes TEXT,
-            consent_at TEXT NOT NULL, ip_hash TEXT NOT NULL, created_at TEXT NOT NULL)');
-    }
-    return $pdo;
 }

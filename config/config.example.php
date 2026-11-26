@@ -1,22 +1,15 @@
 <?php
 // Salin menjadi config/config.php lalu sesuaikan. Jangan commit config.php.
 return [
-    // URL publik tanpa garis miring di akhir. Dipakai untuk canonical, Open Graph, dan sitemap.
-    'base_url' => 'http://localhost:8000',
+    // URL publik tanpa garis miring di akhir. Dipakai untuk canonical, sitemap, dan link di email.
+    'base_url' => 'https://domainanda.com',
     'debug' => false,
 
-    // Lokal: SQLite (tabel dibuat otomatis).
     'db' => [
-        'dsn' => 'sqlite:' . __DIR__ . '/../storage/local.sqlite',
-        'user' => null,
-        'pass' => null,
+        'dsn' => 'mysql:host=localhost;dbname=NAMA_DB;charset=utf8mb4',
+        'user' => 'USER_DB',
+        'pass' => 'PASSWORD_DB',
     ],
-    // Shared hosting: impor database/schema.sql, lalu ganti blok di atas dengan:
-    // 'db' => [
-    //     'dsn' => 'mysql:host=localhost;dbname=NAMA_DB;charset=utf8mb4',
-    //     'user' => 'USER_DB',
-    //     'pass' => 'PASSWORD_DB',
-    // ],
 
     // Isi hanya dengan data resmi yang sudah diverifikasi. Yang kosong tidak ditampilkan.
     'contact' => [
@@ -27,10 +20,31 @@ return [
         'address' => '',
     ],
 
-    // Notifikasi lead baru lewat mail(). Kosongkan untuk menonaktifkan.
-    'sales_email' => '',
-    'mail_from' => '', // alamat pada domain hosting, misalnya no-reply@domainanda.com
+    // Email untuk reset password dan notifikasi lead.
+    //   'log'  : tidak dikirim, ditulis ke storage/logs/mail.log (untuk lokal)
+    //   'smtp' : kirim lewat SMTP (disarankan, misalnya akun email di cPanel)
+    //   'mail' : fungsi mail() bawaan PHP (sering masuk spam di shared hosting)
+    'mail' => [
+        'driver' => 'smtp',
+        'from_address' => 'no-reply@domainanda.com',
+        'from_name' => 'Joinner POS',
+        'smtp' => [
+            'host' => 'mail.domainanda.com',
+            'port' => 465,            // 465 untuk ssl, 587 untuk tls
+            'encryption' => 'ssl',    // 'ssl', 'tls', atau '' (tanpa enkripsi, tidak disarankan)
+            'username' => 'no-reply@domainanda.com',
+            'password' => '',
+        ],
+    ],
 
-    // String acak panjang, untuk menyamarkan alamat IP pada pembatas pengiriman form.
+    // Alamat penerima notifikasi lead demo. Kosongkan untuk menonaktifkan.
+    'sales_email' => '',
+
+    // String acak panjang (minimal 32 karakter). Dipakai untuk menyamarkan alamat IP.
     'app_key' => 'GANTI-DENGAN-STRING-ACAK',
+
+    // Kode yang wajib dimasukkan saat mendaftarkan Super Admin pertama di /app/register.
+    // Selama masih kosong, pendaftaran tidak dapat dilakukan. Setelah Super Admin terdaftar,
+    // halaman register tertutup otomatis.
+    'setup_key' => '',
 ];

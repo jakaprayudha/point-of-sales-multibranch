@@ -69,11 +69,6 @@ final class Lead
         return [$data, $errors];
     }
 
-    public static function ipHash(string $ip): string
-    {
-        return hash_hmac('sha256', $ip, (string) config('app_key'));
-    }
-
     public static function isRateLimited(string $ipHash): bool
     {
         $stmt = db()->prepare('SELECT COUNT(*) FROM leads WHERE ip_hash = ? AND created_at >= ?');
@@ -103,15 +98,7 @@ final class Lead
         if ($to === '') {
             return;
         }
-        $from = str_replace(["\r", "\n"], '', (string) config('mail_from'));
-        $sent = @mail(
-            $to,
-            "Lead demo baru: $code",
-            "Ada permintaan demo baru dengan ID $code.\nBuka database lead untuk melihat detailnya.",
-            ['Content-Type' => 'text/plain; charset=UTF-8'] + ($from !== '' ? ['From' => $from] : [])
-        );
-        if (!$sent) {
-            error_log("Notifikasi lead $code gagal dikirim.");
-        }
+        Mailer::send($to, "Lead demo baru: $code",
+            "Ada permintaan demo baru dengan ID $code.\nBuka database lead untuk melihat detailnya.");
     }
 }

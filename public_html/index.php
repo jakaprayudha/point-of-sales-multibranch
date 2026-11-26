@@ -27,6 +27,12 @@ $pages = [
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+// Aplikasi operasional.
+if ($path === '/app' || str_starts_with($path, '/app/')) {
+    require __DIR__ . '/../app/routes/app.php';
+    exit;
+}
+
 if ($path === '/demo') {
     start_session();
     $old = [];
@@ -49,7 +55,7 @@ if ($path === '/demo') {
             $status = 422;
         } else {
             try {
-                $ipHash = Lead::ipHash($_SERVER['REMOTE_ADDR'] ?? '');
+                $ipHash = ip_hash();
                 if (Lead::isRateLimited($ipHash)) {
                     $formError = 'Terlalu banyak pengiriman. Silakan coba lagi dalam satu jam.';
                     $status = 429;
@@ -91,11 +97,6 @@ if ($path === '/demo/terkirim') {
 if (isset($pages[$path])) {
     [$view, $title, $description] = $pages[$path];
     render($view, compact('title', 'description', 'path'));
-    exit;
-}
-
-if ($path === '/app/login') {
-    render('login', ['title' => 'Login — Joinner POS', 'description' => '', 'path' => $path, 'noindex' => true]);
     exit;
 }
 

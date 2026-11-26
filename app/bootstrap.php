@@ -16,3 +16,7 @@ date_default_timezone_set('Asia/Jakarta');
 require __DIR__ . '/helpers.php';
 require __DIR__ . '/Lead.php';
 require __DIR__ . '/icons.php';
+require __DIR__ . '/Mailer.php';
+require __DIR__ . '/Auth.php';
+require __DIR__ . '/Modules.php';
+require __DIR__ . '/view_helpers.php';

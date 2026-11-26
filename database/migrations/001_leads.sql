@@ -1,5 +1,5 @@
 -- MySQL / MariaDB
-CREATE TABLE IF NOT EXISTS leads (
+CREATE TABLE leads (
     id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     lead_code     VARCHAR(24)  NOT NULL,
     full_name     VARCHAR(120) NOT NULL,
