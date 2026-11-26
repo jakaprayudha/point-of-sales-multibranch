@@ -83,7 +83,29 @@ Aturan transaksi:
 
 Isi data demo dari server: `php database/seed-demo.php --company=KODE`.
 
-Belum dibuat: retur dan void penjualan, approval diskon, master produk (tambah/ubah), serta penerimaan stok dari gudang.
+### Sales Orders, retur, dan void
+| Alamat | Fungsi |
+|---|---|
+| `/app/sales/orders` | Daftar pesanan: aktif, selesai, dan dibatalkan. |
+| `/app/sales/orders/new` | Pesanan baru. Stok direservasi otomatis dari roll terlama, harga dikunci, dan uang muka bersifat opsional. |
+| `/app/sales/orders/{id}` | Detail pesanan, tombol **Proses di POS**, dan pembatalan dengan pengembalian uang muka. |
+| `/app/sales/pos?order={id}` | POS dengan barang pesanan di keranjang (tidak bisa dihapus). Uang muka dihitung sebagai sudah dibayar. |
+| `/app/sales/returns` | Daftar retur. |
+| `/app/sales/returns/new?sale={id}` | Retur penuh atau sebagian dari transaksi asal. |
+| `/app/sales/returns/{id}` dan `/print` | Detail dan bukti retur (80 mm). |
+| `/app/sales/history/{id}` | Detail transaksi, termasuk tombol void dan retur. |
+
+Aturan:
+- **Void** hanya untuk transaksi yang shift-nya masih terbuka, belum diretur, dan bukan dari pesanan. Alasan wajib diisi. Seluruh stok kembali ke roll asal (ledger `sales_void`). Setelah shift ditutup, koreksi harus memakai retur.
+- **Retur** merujuk transaksi asal dan tidak boleh melebihi jumlah yang terjual. Barang kondisi baik kembali ke roll asal (ledger `sales_return`). Barang rusak tidak menambah stok.
+  - Refund = nilai barang dikurangi porsi diskon transaksi. Total refund tidak bisa melebihi total transaksi.
+  - Batas retur 7 hari untuk peran cabang. HO Admin tidak dibatasi.
+  - Retur memerlukan shift terbuka.
+- **Reservasi pesanan** mengurangi stok yang bisa dijual di POS dan pesanan lain, tetapi tidak mengubah stok fisik. Reservasi dilepas saat pesanan selesai atau dibatalkan.
+- **Kas seharusnya di shift** = saldo awal + tunai penjualan − kembalian + uang muka tunai − uang muka dikembalikan tunai − refund retur tunai.
+- Nomor dokumen: pesanan `SO/{cabang}/{yymm}/{urut}`, retur `RTN/{cabang}/{yymm}/{urut}`.
+
+Belum dibuat: approval untuk diskon di atas batas dan retur di luar kebijakan oleh peran cabang, store credit, master produk (tambah/ubah), serta penerimaan stok dan transfer dari gudang.
 
 ## Pengujian dengan database terpisah
 Jangan menguji di database yang sedang dipakai. Buat `config/config.test.php` (salinan `config.php` dengan `dbname=joinner_pos_test` dan `base_url` `http://localhost:8099`), lalu:

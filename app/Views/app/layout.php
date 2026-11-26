@@ -44,13 +44,14 @@ foreach ($user['branches'] as $b) {
                 if (!$visible) continue;
                 $hasActive = false;
                 foreach ($visible as $slug => $_) {
-                    if (Modules::href($groupSlug, $slug) === $current) $hasActive = true;
+                    $h = Modules::href($groupSlug, $slug);
+                    if ($h === $current || str_starts_with($current, $h . '/')) $hasActive = true;
                 }
             ?>
             <details class="nav-group<?= $groupSlug === 'platform' ? ' platform' : '' ?>"<?= $hasActive || in_array($groupSlug, ['overview', 'platform'], true) ? ' open' : '' ?>>
                 <summary><?= e($groupLabel) ?><?= icon('chevron', 'ico chev') ?></summary>
                 <?php foreach ($visible as $slug => [$label, $ic]): $href = Modules::href($groupSlug, $slug); ?>
-                <a href="<?= e($href) ?>" class="nav-item"<?= $href === $current ? ' aria-current="page"' : '' ?>><?= icon($ic) ?><span><?= e($label) ?></span></a>
+                <a href="<?= e($href) ?>" class="nav-item"<?= $href === $current || str_starts_with($current, $href . '/') ? ' aria-current="page"' : '' ?>><?= icon($ic) ?><span><?= e($label) ?></span></a>
                 <?php endforeach; ?>
             </details>
             <?php endforeach; ?>

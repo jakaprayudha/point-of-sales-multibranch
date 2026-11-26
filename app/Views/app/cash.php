@@ -20,6 +20,10 @@
             <?php foreach (Pos::PAYMENT_METHODS as $m => $label): if (!isset($summary['by_method'][$m])) continue; ?>
             <div><dt><?= e($label) ?></dt><dd>Rp <?= Num::format($summary['by_method'][$m]) ?></dd></div>
             <?php endforeach; ?>
+            <?php if ((float) $summary['dp_in']): ?><div><dt>Uang muka pesanan diterima</dt><dd>Rp <?= Num::format($summary['dp_in']) ?></dd></div><?php endif; ?>
+            <?php if ((float) $summary['dp_out']): ?><div><dt>Uang muka dikembalikan</dt><dd>− Rp <?= Num::format($summary['dp_out']) ?></dd></div><?php endif; ?>
+            <?php if ($summary['returns']): ?><div><dt>Refund retur (<?= $summary['returns'] ?>)</dt><dd>− Rp <?= Num::format($summary['refunds']) ?><?= (float) $summary['refunds_cash'] ? '<small>tunai Rp ' . Num::format($summary['refunds_cash']) . '</small>' : '' ?></dd></div><?php endif; ?>
+            <?php if ($summary['voids']): ?><div><dt>Transaksi void</dt><dd><?= $summary['voids'] ?></dd></div><?php endif; ?>
             <div class="kv-strong"><dt>Kas seharusnya di laci</dt><dd>Rp <?= Num::format($summary['expected_cash']) ?></dd></div>
         </dl>
         <?php else: ?>

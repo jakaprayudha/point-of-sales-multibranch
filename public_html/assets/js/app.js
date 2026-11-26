@@ -92,6 +92,15 @@
         });
     });
 
+    // Tombol "Semua" mengisi jumlah maksimum ke input di sebelahnya.
+    document.querySelectorAll('[data-fill]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var input = b.parentNode.querySelector('input');
+            input.value = b.getAttribute('data-fill');
+            input.focus();
+        });
+    });
+
     // Filter dropdown langsung diterapkan saat dipilih.
     document.querySelectorAll('[data-autosubmit]').forEach(function (el) {
         el.addEventListener('change', function () { el.form.submit(); });

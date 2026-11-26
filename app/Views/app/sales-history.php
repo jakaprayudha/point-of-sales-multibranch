@@ -10,7 +10,7 @@
 </div>
 
 <section class="stats two">
-    <div class="stat"><span class="ico-tile store"><?= icon('receipt') ?></span><div><small>Transaksi</small><strong><?= $totals['count'] ?></strong><em>Sesuai filter</em></div></div>
+    <div class="stat"><span class="ico-tile store"><?= icon('receipt') ?></span><div><small>Transaksi</small><strong><?= $totals['count'] ?></strong><em><?= $totals['void'] ? $totals['void'] . ' void tidak dihitung' : 'Sesuai filter' ?></em></div></div>
     <div class="stat"><span class="ico-tile store"><?= icon('chart') ?></span><div><small>Total penjualan</small><strong>Rp <?= Num::format($totals['amount']) ?></strong><em>Sesuai filter</em></div></div>
 </section>
 
@@ -35,8 +35,8 @@
                 <?= $user['branch'] ? '' : '<td>' . e($s['branch_name']) . '</td>' ?>
                 <td><?= e($s['cashier_name']) ?></td>
                 <td><?= e($s['customer_name'] ?: 'Walk-in') ?></td>
-                <td><?= e(implode(', ', array_map(fn ($m) => Pos::PAYMENT_METHODS[$m] ?? $m, explode(',', (string) $s['methods'])))) ?></td>
-                <td class="num"><b>Rp <?= Num::format($s['total']) ?></b></td>
+                <td><?= e(implode(', ', array_map(fn ($m) => Pos::PAYMENT_LABELS[$m] ?? $m, explode(',', (string) $s['methods'])))) ?></td>
+                <td class="num"><?php if ($s['status'] === 'void'): ?><s class="muted">Rp <?= Num::format($s['total']) ?></s><small><span class="badge off">Void</span></small><?php else: ?><b>Rp <?= Num::format($s['total']) ?></b><?php endif; ?></td>
             </tr>
             <?php endforeach; ?>
             </tbody>

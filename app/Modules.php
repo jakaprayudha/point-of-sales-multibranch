@@ -59,9 +59,9 @@ final class Modules
             ]],
             'sales' => ['Sales', [
                 'pos' => ['POS', 'scan', 2, 'Layar kasir untuk penjualan kain dan produk lain.', ['Scan barcode produk atau roll', 'Input panjang kain dengan desimal', 'Pilih roll sumber, termasuk dari beberapa roll', 'Diskon sesuai hak akses', 'Pembayaran, split payment, dan struk'], true],
-                'orders' => ['Sales Orders', 'clipboard', 2, 'Pesanan pelanggan sebelum barang diserahkan.', ['Pesanan grosir dan reseller', 'Reservasi stok untuk pesanan', 'Status pesanan']],
+                'orders' => ['Sales Orders', 'clipboard', 2, 'Pesanan pelanggan sebelum barang diserahkan.', ['Reservasi stok per roll', 'Uang muka', 'Selesaikan di POS'], true],
                 'history' => ['Sales History', 'receipt', 2, 'Riwayat transaksi penjualan.', ['Pencarian transaksi', 'Cetak ulang struk dengan audit log', 'Void dengan alasan dan persetujuan'], true],
-                'returns' => ['Returns', 'swap', 2, 'Retur penjualan penuh atau sebagian.', ['Merujuk transaksi asal', 'Pemeriksaan kondisi barang', 'Restock atau karantina', 'Refund atau store credit']],
+                'returns' => ['Returns', 'swap', 2, 'Retur penjualan penuh atau sebagian.', ['Merujuk transaksi asal', 'Kondisi baik kembali ke roll asal', 'Barang rusak tidak masuk stok', 'Refund proporsional termasuk diskon'], true],
             ]],
             'products' => ['Products', [
                 'catalog' => ['Product Catalog', 'package', 1, 'Master data kain dan produk.', ['SKU, nama, kategori, dan brand', 'Bahan, lebar, dan GSM', 'Supplier utama dan foto produk', 'Status aktif'], true],

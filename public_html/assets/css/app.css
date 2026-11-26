@@ -515,6 +515,23 @@ kbd { display: inline-block; padding: 1px 6px; border: 1px solid var(--border); 
 .table .num { text-align: right; }
 .table td.num small { display: block; }
 
+/* Retur dan pesanan */
+.qty-cell { display: inline-flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.qty-cell input { width: 96px; min-height: 36px; padding: 6px 8px; border: 1px solid #B8C4C9; border-radius: 8px; font: 15px Inter, sans-serif; text-align: right; }
+.qty-cell input:focus, .qty-cell select:focus { outline: none; border-color: var(--teal); box-shadow: 0 0 0 3px var(--teal-soft); }
+.qty-cell select { min-height: 36px; padding: 4px 8px; border: 1px solid #B8C4C9; border-radius: 8px; background: #fff; font: 14px Inter, sans-serif; }
+.qty-cell small { color: var(--slate); }
+.pos-results.static { position: static; margin-top: 8px; max-height: 320px; }
+.of-lines { margin: 16px -22px -22px; }
+.pay-dp { color: var(--deep); }
+.pay-dp b { text-align: right; }
+.cart .tag { display: inline-block; margin-top: 4px; }
+.icon-btn.locked { border-style: dashed; cursor: default; font-size: .8rem; }
+.order-banner { margin-bottom: 0; }
+.of-dp { margin-top: 16px; }
+.btn.danger { color: var(--danger); }
+s.muted { display: block; }
+
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 @media (max-width: 1100px) {

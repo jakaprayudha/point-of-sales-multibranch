@@ -23,5 +23,6 @@ require __DIR__ . '/Modules.php';
 require __DIR__ . '/Platform.php';
 require __DIR__ . '/Company.php';
 require __DIR__ . '/Pos.php';
+require __DIR__ . '/Sales.php';
 require __DIR__ . '/Demo.php';
 require __DIR__ . '/view_helpers.php';

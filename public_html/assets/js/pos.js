@@ -11,6 +11,9 @@
     var csrf = root.dataset.csrf;
     var methods = JSON.parse(root.dataset.methods);
     var discountLimit = parseInt(root.dataset.discountLimit, 10) || 0;
+    // Pesanan yang sedang diproses: barangnya masuk keranjang (terkunci) dan uang muka dihitung sebagai sudah dibayar.
+    var order = root.dataset.order ? JSON.parse(root.dataset.order) : null;
+    var orderParam = order ? 'order=' + order.id : '';
     var $ = function (id) { return document.getElementById(id); };
 
     var state = {
@@ -83,7 +86,7 @@
     function search(text, autoPick) {
         var seq = ++searchSeq;
         if (text.trim() === '') { resultsEl.hidden = true; return Promise.resolve(); }
-        return api('/app/sales/pos/search?q=' + encodeURIComponent(text)).then(function (data) {
+        return api('/app/sales/pos/search?q=' + encodeURIComponent(text) + (orderParam ? '&' + orderParam : '')).then(function (data) {
             if (seq !== searchSeq) return;
             if (data.error) { showError(data.error); return; }
             state.results = data.results || [];
@@ -148,7 +151,7 @@
 
     // ------------------------------------------------------------ Barang terpilih
     function selectVariant(id, rollId) {
-        return api('/app/sales/pos/variant/' + id).then(function (data) {
+        return api('/app/sales/pos/variant/' + id + (orderParam ? '?' + orderParam : '')).then(function (data) {
             if (data.error) { showError(data.error); return; }
             state.variant = data.variant;
             state.variant.priceInt = toRupiah(data.variant.price);
@@ -298,25 +301,28 @@
         var discount = moneyInput($('discount'));
         var maxDiscount = Math.floor((subtotal * discountLimit + 50) / 100);
         var total = Math.max(0, subtotal - discount);
-        var paid = 0, cash = 0;
+        var dp = order ? order.dp : 0;
+        var paid = dp, cash = 0;
         state.payments.forEach(function (p) { paid += p.amount; if (p.method === 'cash') cash += p.amount; });
-        return { subtotal: subtotal, discount: discount, maxDiscount: maxDiscount, total: total, paid: paid, cash: cash, change: paid - total };
+        return { subtotal: subtotal, discount: discount, maxDiscount: maxDiscount, total: total, paid: paid, cash: cash, dp: dp, change: paid - total };
     }
     function renderCart() {
         var cart = $('cart');
         cart.innerHTML = state.cart.map(function (l, i) {
             return '<li><div><b>' + esc(l.label) + '</b><small>' + esc(l.text) + '</small>' +
                 (l.allocs.length ? '<small class="mono">' + l.allocs.map(function (a) { return esc(a.code) + ' ' + len(a.mm); }).join(' + ') + '</small>' : '') +
+                (l.locked ? '<small class="tag teal">Pesanan ' + esc(order.no) + '</small>' : '') +
                 '</div><span class="cart-total">' + money(l.total) + '</span>' +
-                '<button type="button" class="icon-btn sm danger" data-remove="' + i + '" aria-label="Hapus ' + esc(l.label) + '">×</button></li>';
+                (l.locked ? '<span class="icon-btn sm locked" title="Barang pesanan" aria-hidden="true">' + '&#128274;' + '</span>'
+                          : '<button type="button" class="icon-btn sm danger" data-remove="' + i + '" aria-label="Hapus ' + esc(l.label) + '">×</button>') + '</li>';
         }).join('');
         $('cart-empty').hidden = state.cart.length > 0;
-        $('cart-clear').hidden = state.cart.length === 0;
+        $('cart-clear').hidden = !state.cart.some(function (l) { return !l.locked; });
         renderPay();
     }
     $('cart').addEventListener('click', function (ev) {
         var b = ev.target.closest('[data-remove]');
-        if (!b) return;
+        if (!b || state.cart[+b.dataset.remove].locked) return;
         var l = state.cart.splice(+b.dataset.remove, 1)[0];
         l.allocs.forEach(function (a) { state.usedRoll[a.roll_id] -= a.mm; });
         if (l.sell_mode === 'unit') state.usedUnit[l.variant_id] -= l.pcs;
@@ -372,7 +378,7 @@
         $('sum-discount').textContent = t.discount ? '− ' + money(t.discount) : money(0);
         $('sum-total').textContent = money(t.total);
         if (!keepInputs) {
-            $('pay-rows').innerHTML = state.payments.map(function (p) {
+            $('pay-rows').innerHTML = (t.dp ? '<li class="pay-dp"><span>Uang muka</span><b>' + money(t.dp) + '</b><span></span></li>' : '') + state.payments.map(function (p) {
                 return '<li><span>' + esc(methods[p.method]) + '</span><input inputmode="numeric" data-method="' + p.method + '" value="' + p.amount + '" aria-label="Nominal ' + esc(methods[p.method]) + '">' +
                     '<button type="button" class="icon-btn sm" data-unpay="' + p.method + '" aria-label="Hapus pembayaran ' + esc(methods[p.method]) + '">×</button></li>';
             }).join('');
@@ -398,7 +404,7 @@
         var problem = '';
         if (!state.cart.length) problem = ' ';
         else if (t.discount > t.maxDiscount) problem = 'Diskon melebihi batas ' + discountLimit + '% (maks ' + money(t.maxDiscount) + ').';
-        else if (!state.payments.length) problem = ' ';
+        else if (!state.payments.length && t.paid < t.total) problem = ' ';
         else if (t.change < 0) problem = ' ';
         else if (t.change > t.cash) problem = 'Pembayaran non-tunai melebihi total belanja.';
         $('pay-btn').disabled = problem !== '';
@@ -419,9 +425,10 @@
         $('pay-btn').classList.add('loading');
         api('/app/sales/pos/checkout', {
             idempotency_key: state.key,
+            order_id: order ? order.id : 0,
             customer_name: $('customer').value,
             discount: String(t.discount),
-            lines: state.cart.map(function (l) {
+            lines: state.cart.filter(function (l) { return !l.locked; }).map(function (l) {
                 return {
                     variant_id: l.variant_id, uom: l.uom, qty: l.qty,
                     rolls: l.allocs.map(function (a) { return { roll_id: a.roll_id, length: decimalStr(a.mm, 3) }; })
@@ -461,9 +468,24 @@
         state.usedUnit = {};
         $('discount').value = '0';
         $('customer').value = '';
+        loadOrder();
         renderCart();
     }
+    /** Masukkan barang pesanan ke keranjang (terkunci) dan tandai roll yang direservasi sebagai terpakai. */
+    function loadOrder() {
+        if (!order) return;
+        order.cart.forEach(function (l) {
+            var line = JSON.parse(JSON.stringify(l));
+            line.key = 'order-' + Math.random();
+            state.cart.push(line);
+            line.allocs.forEach(function (a) { state.usedRoll[a.roll_id] = (state.usedRoll[a.roll_id] || 0) + a.mm; });
+            if (line.sell_mode === 'unit') state.usedUnit[line.variant_id] = (state.usedUnit[line.variant_id] || 0) + line.pcs;
+        });
+        $('customer').value = order.customer;
+    }
     $('done-new').addEventListener('click', function () {
+        // Pesanan sudah selesai: kembali ke POS biasa.
+        if (order) { location.href = '/app/sales/pos'; return; }
         $('done').hidden = true;
         resetSale(true);
         // Muat ulang stok barang yang sedang dipilih setelah transaksi.
@@ -481,5 +503,6 @@
         if (!resultsEl.contains(ev.target) && ev.target !== q) resultsEl.hidden = true;
     });
 
+    loadOrder();
     renderCart();
 })();

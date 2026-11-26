@@ -63,6 +63,12 @@ final class Pos
         'ewallet' => 'E-Wallet',
     ];
 
+    /** Label untuk tampilan, termasuk uang muka pesanan yang tidak dipilih kasir. */
+    public const PAYMENT_LABELS = self::PAYMENT_METHODS + ['dp' => 'Uang muka pesanan'];
+
+    /** Batas hari retur untuk peran cabang. HO Admin tidak dibatasi. */
+    public const RETURN_DAYS = 7;
+
     /** Batas diskon transaksi (persen dari subtotal) per peran. Di atas batas memerlukan approval (fase berikutnya). */
     public const DISCOUNT_LIMITS = ['ho_admin' => 100, 'branch_admin' => 10];
 
@@ -78,7 +84,7 @@ final class Pos
     // ------------------------------------------------------------------ Katalog
 
     /** Cari varian berdasarkan SKU, barcode, nama, warna, atau kode roll. Menyertakan stok di lokasi ini. */
-    public static function search(int $companyId, int $branchId, string $q): array
+    public static function search(int $companyId, int $branchId, string $q, int $exceptOrder = 0): array
     {
         $q = trim($q);
         if ($q === '') {
@@ -95,7 +101,7 @@ final class Pos
             WHERE v.company_id = ? AND v.is_active = 1 AND p.is_active = 1 AND " .
             ($roll ? 'v.id = ?' : '(v.sku = ? OR v.barcode = ? OR p.name LIKE ? OR v.color_name LIKE ? OR v.pattern LIKE ? OR p.code LIKE ? OR v.sku LIKE ?)') . "
             ORDER BY p.name, v.color_name LIMIT 20";
-        $params = [$branchId, $branchId, $branchId, $companyId];
+        $params = array_merge(self::stockParams($branchId, $exceptOrder), [$companyId]);
         $params = array_merge($params, $roll ? [$roll['variant_id']] : [$q, $q, $like, $like, $like, $like, $like]);
         $stmt = db()->prepare($sql);
         $stmt->execute($params);
@@ -107,10 +113,10 @@ final class Pos
     }
 
     /** Detail varian untuk POS: data produk, varian lain (warna), dan roll yang tersedia di lokasi ini. */
-    public static function variantDetail(int $companyId, int $branchId, int $variantId): ?array
+    public static function variantDetail(int $companyId, int $branchId, int $variantId, int $exceptOrder = 0): ?array
     {
         $stmt = db()->prepare(self::variantSelect() . ' WHERE v.company_id = ? AND v.id = ? AND v.is_active = 1');
-        $stmt->execute([$branchId, $branchId, $branchId, $companyId, $variantId]);
+        $stmt->execute(array_merge(self::stockParams($branchId, $exceptOrder), [$companyId, $variantId]));
         $row = $stmt->fetch();
         if (!$row) {
             return null;
@@ -118,22 +124,26 @@ final class Pos
         $variant = self::presentVariant($row);
 
         $stmt = db()->prepare(self::variantSelect() . ' WHERE v.company_id = ? AND v.product_id = ? AND v.is_active = 1 ORDER BY v.color_name');
-        $stmt->execute([$branchId, $branchId, $branchId, $companyId, $row['product_id']]);
+        $stmt->execute(array_merge(self::stockParams($branchId, $exceptOrder), [$companyId, $row['product_id']]));
         $variant['siblings'] = array_map([self::class, 'presentVariant'], $stmt->fetchAll());
 
         $variant['rolls'] = [];
         if ($variant['sell_mode'] === 'length') {
-            $stmt = db()->prepare("SELECT id, roll_code, batch, initial_length, remaining_length, received_at FROM rolls
-                WHERE company_id = ? AND branch_id = ? AND variant_id = ? AND remaining_length > 0 AND status IN ('available', 'partial')
-                ORDER BY received_at, id");
-            $stmt->execute([$companyId, $branchId, $variantId]);
+            $stmt = db()->prepare("SELECT r.id, r.roll_code, r.batch, r.initial_length, r.remaining_length, r.received_at,
+                    (SELECT COALESCE(SUM(sr.qty), 0) FROM stock_reservations sr WHERE sr.roll_id = r.id AND sr.order_id <> ?) AS reserved
+                FROM rolls r
+                WHERE r.company_id = ? AND r.branch_id = ? AND r.variant_id = ? AND r.remaining_length > 0 AND r.status IN ('available', 'partial')
+                ORDER BY r.received_at, r.id");
+            $stmt->execute([$exceptOrder, $companyId, $branchId, $variantId]);
             foreach ($stmt->fetchAll() as $r) {
+                // "remaining" untuk POS adalah panjang yang boleh dijual (sisa fisik dikurangi reservasi pesanan lain).
                 $variant['rolls'][] = [
                     'id' => (int) $r['id'],
                     'code' => $r['roll_code'],
                     'batch' => $r['batch'],
                     'initial' => $r['initial_length'],
-                    'remaining' => $r['remaining_length'],
+                    'remaining' => bcsub($r['remaining_length'], $r['reserved'], 3),
+                    'reserved' => $r['reserved'],
                 ];
             }
         }
@@ -144,10 +154,67 @@ final class Pos
     {
         return "SELECT v.id, v.product_id, v.sku, v.barcode, v.color_name, v.color_hex, v.pattern, v.price,
                 p.name AS product_name, p.code AS product_code, p.material, p.width_cm, p.sell_mode, p.base_uom,
-                (SELECT COALESCE(SUM(r.remaining_length), 0) FROM rolls r WHERE r.variant_id = v.id AND r.branch_id = ? AND r.status IN ('available', 'partial')) AS roll_stock,
+                (SELECT COALESCE(SUM(r.remaining_length), 0) FROM rolls r WHERE r.variant_id = v.id AND r.branch_id = ? AND r.status IN ('available', 'partial'))
+                  - (SELECT COALESCE(SUM(sr.qty), 0) FROM stock_reservations sr WHERE sr.variant_id = v.id AND sr.branch_id = ? AND sr.roll_id IS NOT NULL AND sr.order_id <> ?) AS roll_stock,
                 (SELECT COUNT(*) FROM rolls r WHERE r.variant_id = v.id AND r.branch_id = ? AND r.remaining_length > 0 AND r.status IN ('available', 'partial')) AS roll_count,
-                (SELECT COALESCE(b.qty, 0) FROM inventory_balances b WHERE b.variant_id = v.id AND b.branch_id = ?) AS unit_stock
+                (SELECT COALESCE(b.qty, 0) FROM inventory_balances b WHERE b.variant_id = v.id AND b.branch_id = ?)
+                  - (SELECT COALESCE(SUM(sr.qty), 0) FROM stock_reservations sr WHERE sr.variant_id = v.id AND sr.branch_id = ? AND sr.roll_id IS NULL AND sr.order_id <> ?) AS unit_stock
             FROM product_variants v JOIN products p ON p.id = v.product_id";
+    }
+
+    /** Parameter untuk subquery stok di variantSelect(). */
+    private static function stockParams(int $branchId, int $exceptOrder): array
+    {
+        return [$branchId, $branchId, $exceptOrder, $branchId, $branchId, $branchId, $exceptOrder];
+    }
+
+    /** Panjang roll yang direservasi pesanan lain (dipanggil setelah roll dikunci). */
+    public static function reservedOnRoll(int $rollId, int $exceptOrder = 0): string
+    {
+        $stmt = db()->prepare('SELECT COALESCE(SUM(qty), 0) FROM stock_reservations WHERE roll_id = ? AND order_id <> ?');
+        $stmt->execute([$rollId, $exceptOrder]);
+        return (string) $stmt->fetchColumn();
+    }
+
+    /** Pcs yang direservasi pesanan lain di lokasi ini. */
+    public static function reservedUnit(int $branchId, int $variantId, int $exceptOrder = 0): string
+    {
+        $stmt = db()->prepare('SELECT COALESCE(SUM(qty), 0) FROM stock_reservations WHERE branch_id = ? AND variant_id = ? AND roll_id IS NULL AND order_id <> ?');
+        $stmt->execute([$branchId, $variantId, $exceptOrder]);
+        return (string) $stmt->fetchColumn();
+    }
+
+    /** Status roll berdasarkan sisa panjang. */
+    public static function rollStatus(string $remaining, string $initial): string
+    {
+        return Num::isZero($remaining) ? 'empty' : (bccomp($remaining, $initial, 3) < 0 ? 'partial' : 'available');
+    }
+
+    /** Kembalikan panjang ke roll (void/retur) dan catat di ledger. Roll harus sudah dikunci oleh pemanggil. */
+    public static function restoreRoll(array $roll, string $length, string $type, string $refType, int $refId, ?int $userId): void
+    {
+        $left = bcadd($roll['remaining_length'], $length, 3);
+        if (bccomp($left, $roll['initial_length'], 3) > 0) {
+            throw new PosError("Roll {$roll['roll_code']} akan melebihi panjang awalnya.");
+        }
+        $now = now();
+        db()->prepare('UPDATE rolls SET remaining_length = ?, status = ?, updated_at = ? WHERE id = ?')
+            ->execute([$left, self::rollStatus($left, $roll['initial_length']), $now, $roll['id']]);
+        db()->prepare('INSERT INTO inventory_movements (company_id, branch_id, variant_id, roll_id, type, qty, uom, ref_type, ref_id, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, \'m\', ?, ?, ?, ?)')
+            ->execute([$roll['company_id'], $roll['branch_id'], $roll['variant_id'], $roll['id'], $type, $length, $refType, $refId, $userId, $now]);
+    }
+
+    /** Kembalikan pcs ke stok lokasi dan catat di ledger. */
+    public static function restoreUnit(int $companyId, int $branchId, int $variantId, string $qty, string $type, string $refType, int $refId, ?int $userId): void
+    {
+        $now = now();
+        db()->prepare('INSERT INTO inventory_balances (company_id, branch_id, variant_id, qty, updated_at) VALUES (?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE qty = qty + VALUES(qty), updated_at = VALUES(updated_at)')
+            ->execute([$companyId, $branchId, $variantId, $qty, $now]);
+        db()->prepare('INSERT INTO inventory_movements (company_id, branch_id, variant_id, roll_id, type, qty, uom, ref_type, ref_id, created_by, created_at)
+            VALUES (?, ?, ?, NULL, ?, ?, \'pcs\', ?, ?, ?, ?)')
+            ->execute([$companyId, $branchId, $variantId, $type, $qty, $refType, $refId, $userId, $now]);
     }
 
     private static function presentVariant(array $r): array
@@ -197,10 +264,42 @@ final class Pos
             $byMethod[$row['method']] = $row['amount'];
         }
         $cashIn = bcsub($byMethod['cash'] ?? '0', $sum['change_total'], 2);
+        // Uang muka pesanan sudah masuk kas saat pesanan dibuat, bukan saat diselesaikan.
+        unset($byMethod['dp']);
+
+        $stmt = db()->prepare("SELECT kind, method, SUM(amount) AS amount FROM order_payments WHERE shift_id = ? GROUP BY kind, method");
+        $stmt->execute([$shift['id']]);
+        $dpIn = '0'; $dpOut = '0'; $dpCash = '0';
+        foreach ($stmt->fetchAll() as $row) {
+            if ($row['kind'] === 'dp') {
+                $dpIn = bcadd($dpIn, $row['amount'], 2);
+            } else {
+                $dpOut = bcadd($dpOut, $row['amount'], 2);
+            }
+            if ($row['method'] === 'cash') {
+                $dpCash = $row['kind'] === 'dp' ? bcadd($dpCash, $row['amount'], 2) : bcsub($dpCash, $row['amount'], 2);
+            }
+        }
+        $stmt = db()->prepare("SELECT COUNT(*) AS n, COALESCE(SUM(refund_amount), 0) AS total,
+                COALESCE(SUM(CASE WHEN refund_method = 'cash' THEN refund_amount ELSE 0 END), 0) AS cash
+            FROM sales_returns WHERE shift_id = ?");
+        $stmt->execute([$shift['id']]);
+        $ret = $stmt->fetch();
+        $stmt = db()->prepare("SELECT COUNT(*) FROM sales WHERE shift_id = ? AND status = 'void'");
+        $stmt->execute([$shift['id']]);
+        $voids = (int) $stmt->fetchColumn();
+
+        $cashIn = bcsub(bcadd($cashIn, $dpCash, 2), $ret['cash'], 2);
         return [
             'trx' => (int) $sum['trx'],
             'sales' => $sum['sales'],
             'by_method' => $byMethod,
+            'dp_in' => $dpIn,
+            'dp_out' => $dpOut,
+            'returns' => (int) $ret['n'],
+            'refunds' => $ret['total'],
+            'refunds_cash' => $ret['cash'],
+            'voids' => $voids,
             'cash_in' => $cashIn,
             'expected_cash' => bcadd($shift['opening_cash'], $cashIn, 2),
         ];
@@ -240,8 +339,9 @@ final class Pos
             return $existing + ['duplicate' => true];
         }
 
-        $linesIn = $input['lines'] ?? null;
-        if (!is_array($linesIn) || !$linesIn || count($linesIn) > 100) {
+        $orderId = (int) ($input['order_id'] ?? 0);
+        $linesIn = $input['lines'] ?? [];
+        if (!is_array($linesIn) || count($linesIn) > 100 || (!$linesIn && $orderId === 0)) {
             throw new PosError('Keranjang masih kosong.');
         }
         $customer = mb_substr(trim((string) ($input['customer_name'] ?? '')), 0, 120);
@@ -253,6 +353,41 @@ final class Pos
             $lines = [];
             $rollNeed = [];   // roll_id => total meter yang diambil
             $unitNeed = [];   // variant_id => total pcs
+            $order = null;
+
+            // Pesanan: baris, harga, dan roll diambil dari pesanan dan reservasinya, bukan dari klien.
+            if ($orderId > 0) {
+                $stmt = $pdo->prepare("SELECT * FROM sales_orders WHERE id = ? AND company_id = ? AND branch_id = ? FOR UPDATE");
+                $stmt->execute([$orderId, $companyId, $branchId]);
+                $order = $stmt->fetch();
+                if (!$order || $order['status'] !== 'open') {
+                    throw new PosError('Pesanan tidak ditemukan atau sudah tidak aktif.');
+                }
+                $customer = $customer ?: $order['customer_name'];
+                $stmt = $pdo->prepare('SELECT * FROM sales_order_lines WHERE order_id = ? ORDER BY id');
+                $stmt->execute([$orderId]);
+                foreach ($stmt->fetchAll() as $ol) {
+                    $variant = self::lockVariant($companyId, (int) $ol['variant_id']);
+                    if (!$variant) {
+                        throw new PosError("Barang {$ol['description']} di pesanan sudah nonaktif.");
+                    }
+                    $res = $pdo->prepare('SELECT roll_id, qty FROM stock_reservations WHERE order_line_id = ?');
+                    $res->execute([$ol['id']]);
+                    $allocs = [];
+                    foreach ($res->fetchAll() as $r) {
+                        if ($r['roll_id'] !== null) {
+                            $allocs[(int) $r['roll_id']] = bcadd($allocs[(int) $r['roll_id']] ?? '0', $r['qty'], 3);
+                            $rollNeed[(int) $r['roll_id']] = bcadd($rollNeed[(int) $r['roll_id']] ?? '0', $r['qty'], 3);
+                        }
+                    }
+                    if ($variant['sell_mode'] !== 'length') {
+                        $unitNeed[(int) $variant['id']] = bcadd($unitNeed[(int) $variant['id']] ?? '0', $ol['base_qty'], 3);
+                    }
+                    $lines[] = ['variant' => $variant, 'uom' => $ol['uom'], 'qty' => $ol['qty'], 'base' => $ol['base_qty'],
+                        'allocs' => $allocs, 'price' => $ol['unit_price'], 'total' => $ol['line_total']];
+                }
+            }
+
             foreach (array_values($linesIn) as $i => $in) {
                 $n = $i + 1;
                 $variant = self::lockVariant($companyId, (int) ($in['variant_id'] ?? 0));
@@ -311,8 +446,10 @@ final class Pos
                 if (!$roll || !in_array($roll['status'], ['available', 'partial'], true)) {
                     throw new PosError('Roll tidak tersedia di lokasi ini.');
                 }
-                if (bccomp($need, $roll['remaining_length'], 3) > 0) {
-                    throw new PosError("Sisa roll {$roll['roll_code']} hanya " . Num::length($roll['remaining_length']) . ' m, diminta ' . Num::length($need) . ' m.');
+                // Panjang yang boleh dijual = sisa fisik dikurangi reservasi pesanan lain.
+                $available = bcsub($roll['remaining_length'], self::reservedOnRoll((int) $rollId, $orderId), 3);
+                if (bccomp($need, $available, 3) > 0) {
+                    throw new PosError("Sisa roll {$roll['roll_code']} yang tersedia hanya " . Num::length($available) . ' m, diminta ' . Num::length($need) . ' m.');
                 }
                 $rolls[$rollId] = $roll;
             }
@@ -328,7 +465,7 @@ final class Pos
             foreach ($unitNeed as $variantId => $need) {
                 $stmt = $pdo->prepare('SELECT qty FROM inventory_balances WHERE branch_id = ? AND variant_id = ? FOR UPDATE');
                 $stmt->execute([$branchId, $variantId]);
-                $have = (string) ($stmt->fetchColumn() ?: '0');
+                $have = bcsub((string) ($stmt->fetchColumn() ?: '0'), self::reservedUnit($branchId, (int) $variantId, $orderId), 3);
                 if (bccomp($need, $have, 3) > 0) {
                     throw new PosError('Stok tidak cukup: tersedia ' . Num::format($have) . ' pcs, diminta ' . Num::format($need) . ' pcs.');
                 }
@@ -344,13 +481,19 @@ final class Pos
             }
             $total = bcsub($subtotal, $discount, 2);
 
-            $paymentsIn = $input['payments'] ?? null;
-            if (!is_array($paymentsIn) || !$paymentsIn || count($paymentsIn) > 10) {
+            $paymentsIn = $input['payments'] ?? [];
+            $dp = $order ? $order['dp_amount'] : '0';
+            if (!is_array($paymentsIn) || count($paymentsIn) > 10 || (!$paymentsIn && bccomp($dp, $total, 2) < 0)) {
                 throw new PosError('Tambahkan metode pembayaran.');
             }
             $payments = [];
             $paid = '0';
             $cash = '0';
+            // Uang muka pesanan dihitung sebagai bagian pembayaran (bukan kas baru di shift ini).
+            if (bccomp($dp, '0', 2) > 0) {
+                $payments[] = ['method' => 'dp', 'amount' => $dp, 'reference' => $order['order_no']];
+                $paid = $dp;
+            }
             foreach ($paymentsIn as $p) {
                 $method = (string) ($p['method'] ?? '');
                 $amount = Num::parse((string) ($p['amount'] ?? ''), 2);
@@ -375,12 +518,17 @@ final class Pos
             // ---- Simpan penjualan.
             $now = now();
             $saleNo = self::nextNumber($companyId, 'INV', $branch['code']);
-            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, sale_no, idempotency_key, customer_name, subtotal, discount_total,
+            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, order_id, sale_no, idempotency_key, customer_name, subtotal, discount_total,
                     total, paid_total, change_amount, status, cashier_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
-                ->execute([$companyId, $branchId, $shift['id'], $saleNo, $key, $customer ?: null, $subtotal, $discount,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
+                ->execute([$companyId, $branchId, $shift['id'], $order ? $order['id'] : null, $saleNo, $key, $customer ?: null, $subtotal, $discount,
                     $total, $paid, $change, $user['id'], $now]);
             $saleId = (int) $pdo->lastInsertId();
+            if ($order) {
+                $pdo->prepare('DELETE FROM stock_reservations WHERE order_id = ?')->execute([$order['id']]);
+                $pdo->prepare("UPDATE sales_orders SET status = 'completed', sale_id = ?, closed_at = ?, closed_by = ? WHERE id = ?")
+                    ->execute([$saleId, $now, $user['id'], $order['id']]);
+            }
 
             $insLine = $pdo->prepare('INSERT INTO sale_lines (sale_id, variant_id, sku, description, uom, qty, base_qty, unit_price, line_total)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
@@ -403,7 +551,7 @@ final class Pos
             // ---- Kurangi sisa roll dan stok satuan.
             foreach ($rollNeed as $rollId => $need) {
                 $left = bcsub($rolls[$rollId]['remaining_length'], $need, 3);
-                $status = Num::isZero($left) ? 'empty' : (bccomp($left, $rolls[$rollId]['initial_length'], 3) < 0 ? 'partial' : 'available');
+                $status = self::rollStatus($left, $rolls[$rollId]['initial_length']);
                 $pdo->prepare('UPDATE rolls SET remaining_length = ?, status = ?, updated_at = ? WHERE id = ?')->execute([$left, $status, $now, $rollId]);
             }
             foreach ($unitNeed as $variantId => $need) {
@@ -469,17 +617,22 @@ final class Pos
     public static function findSale(int $companyId, int $saleId, ?array $branchIds): ?array
     {
         $stmt = db()->prepare('SELECT s.*, b.name AS branch_name, b.code AS branch_code, b.address AS branch_address, b.phone AS branch_phone,
-                c.name AS company_name, u.name AS cashier_name
+                c.name AS company_name, u.name AS cashier_name, sh.status AS shift_status, vu.name AS voided_by_name, o.order_no
             FROM sales s JOIN branches b ON b.id = s.branch_id JOIN companies c ON c.id = s.company_id JOIN users u ON u.id = s.cashier_id
+            LEFT JOIN cashier_shifts sh ON sh.id = s.shift_id LEFT JOIN users vu ON vu.id = s.voided_by LEFT JOIN sales_orders o ON o.id = s.order_id
             WHERE s.id = ? AND s.company_id = ?');
         $stmt->execute([$saleId, $companyId]);
         $sale = $stmt->fetch();
         if (!$sale || ($branchIds !== null && !in_array((int) $sale['branch_id'], $branchIds, true))) {
             return null;
         }
-        $stmt = db()->prepare('SELECT * FROM sale_lines WHERE sale_id = ? ORDER BY id');
+        $stmt = db()->prepare('SELECT l.*, COALESCE((SELECT SUM(rl.base_qty) FROM sales_return_lines rl WHERE rl.sale_line_id = l.id), 0) AS returned
+            FROM sale_lines l WHERE l.sale_id = ? ORDER BY l.id');
         $stmt->execute([$saleId]);
         $sale['lines'] = $stmt->fetchAll();
+        $stmt = db()->prepare('SELECT id, return_no, refund_amount, refund_method, item_condition, created_at FROM sales_returns WHERE sale_id = ? ORDER BY id');
+        $stmt->execute([$saleId]);
+        $sale['returns'] = $stmt->fetchAll();
         $stmt = db()->prepare('SELECT a.sale_line_id, a.length, r.roll_code FROM sale_line_rolls a JOIN rolls r ON r.id = a.roll_id
             JOIN sale_lines l ON l.id = a.sale_line_id WHERE l.sale_id = ? ORDER BY r.roll_code');
         $stmt->execute([$saleId]);

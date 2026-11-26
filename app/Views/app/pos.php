@@ -34,7 +34,12 @@
 </div>
 
 <?php else: ?>
+<?php if ($order): ?>
+<div class="notice info order-banner"><?= icon('clipboard') ?><span>Memproses pesanan <b class="mono"><?= e($order['order_no']) ?></b> · <?= e($order['customer_name']) ?>
+    · uang muka Rp <?= Num::format($order['dp_amount']) ?>. Barang pesanan sudah ada di keranjang dari roll yang direservasi. <a href="/app/sales/pos">Batal proses</a></span></div>
+<?php endif; ?>
 <div class="pos" id="pos"
+     data-order='<?= $order ? e(json_encode(['id' => (int) $order['id'], 'no' => $order['order_no'], 'customer' => $order['customer_name'], 'dp' => (int) $order['dp_amount'], 'cart' => $order['cart']], JSON_UNESCAPED_UNICODE)) : '' ?>'
      data-csrf="<?= e(csrf_token()) ?>"
      data-discount-limit="<?= $discountLimit ?>"
      data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS, JSON_UNESCAPED_UNICODE)) ?>'>
