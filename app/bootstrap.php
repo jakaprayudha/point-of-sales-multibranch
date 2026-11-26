@@ -1,0 +1,18 @@
+<?php
+declare(strict_types=1);
+
+$configFile = __DIR__ . '/../config/config.php';
+if (!is_file($configFile)) {
+    http_response_code(500);
+    exit('Konfigurasi belum tersedia. Salin config/config.example.php menjadi config/config.php.');
+}
+$GLOBALS['config'] = require $configFile;
+
+error_reporting(E_ALL);
+ini_set('display_errors', $GLOBALS['config']['debug'] ? '1' : '0');
+ini_set('log_errors', '1');
+date_default_timezone_set('Asia/Jakarta');
+
+require __DIR__ . '/helpers.php';
+require __DIR__ . '/Lead.php';
+require __DIR__ . '/icons.php';
