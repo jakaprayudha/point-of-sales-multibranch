@@ -74,6 +74,48 @@
     var invalid = document.querySelector('[aria-invalid="true"]');
     if (invalid) invalid.focus();
 
+    // Konfirmasi sebelum aksi penting (nonaktifkan, kirim reset).
+    document.querySelectorAll('form[data-confirm]').forEach(function (form) {
+        form.addEventListener('submit', function (ev) {
+            if (!window.confirm(form.getAttribute('data-confirm'))) {
+                ev.preventDefault();
+                ev.stopImmediatePropagation();
+            }
+        }, true);
+    });
+
+    // Link "Buka gudang baru" memilih jenis lokasi yang sesuai di form.
+    document.querySelectorAll('[data-pick-type]').forEach(function (link) {
+        link.addEventListener('click', function () {
+            var radio = document.querySelector('input[name="type"][value="' + link.getAttribute('data-pick-type') + '"]');
+            if (radio) radio.checked = true;
+        });
+    });
+
+    // Filter dropdown langsung diterapkan saat dipilih.
+    document.querySelectorAll('[data-autosubmit]').forEach(function (el) {
+        el.addEventListener('change', function () { el.form.submit(); });
+    });
+
+    // Buat password acak yang memenuhi aturan (huruf besar, kecil, angka, simbol).
+    document.querySelectorAll('[data-generate-password]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var input = document.getElementById(btn.getAttribute('data-generate-password'));
+            var sets = ['ABCDEFGHJKLMNPQRSTUVWXYZ', 'abcdefghijkmnpqrstuvwxyz', '23456789', '#@%+=!'];
+            var all = sets.join('');
+            var rand = function (n) { var a = new Uint32Array(1); window.crypto.getRandomValues(a); return a[0] % n; };
+            var chars = sets.map(function (set) { return set[rand(set.length)]; });
+            while (chars.length < 14) chars.push(all[rand(all.length)]);
+            for (var i = chars.length - 1; i > 0; i--) { var j = rand(i + 1); var t = chars[i]; chars[i] = chars[j]; chars[j] = t; }
+            input.value = chars.join('');
+            input.type = 'text';
+            var toggle = input.parentNode.querySelector('[data-toggle-password]');
+            if (toggle) { toggle.setAttribute('aria-pressed', 'true'); toggle.setAttribute('aria-label', 'Sembunyikan password'); toggle.querySelector('svg').innerHTML = eyeOff; }
+            input.focus();
+            input.select();
+        });
+    });
+
     // Sidebar mobile.
     var sidebar = document.getElementById('sidebar');
     var backdrop = document.querySelector('.sidebar-backdrop');
@@ -91,14 +133,19 @@
         el.addEventListener('click', function () { setSidebar(false); });
     });
 
-    // Tutup menu pengguna saat klik di luar atau tekan Escape.
-    var usermenu = document.querySelector('.usermenu');
+    // Tutup menu dropdown (pengguna, pilih cabang) saat klik di luar atau tekan Escape.
+    var dropdowns = document.querySelectorAll('details.usermenu, details.branch-switch');
     document.addEventListener('click', function (ev) {
-        if (usermenu && usermenu.open && !usermenu.contains(ev.target)) usermenu.open = false;
+        dropdowns.forEach(function (d) { if (d.open && !d.contains(ev.target)) d.open = false; });
+    });
+    dropdowns.forEach(function (d) {
+        d.addEventListener('toggle', function () {
+            if (d.open) dropdowns.forEach(function (o) { if (o !== d) o.open = false; });
+        });
     });
     document.addEventListener('keydown', function (ev) {
         if (ev.key !== 'Escape') return;
-        if (usermenu && usermenu.open) { usermenu.open = false; usermenu.querySelector('summary').focus(); }
+        dropdowns.forEach(function (d) { if (d.open) { d.open = false; d.querySelector('summary').focus(); } });
         if (sidebar && sidebar.classList.contains('open')) setSidebar(false);
     });
 })();

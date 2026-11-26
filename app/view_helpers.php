@@ -56,3 +56,37 @@ function initials(string $name): string
     $last = count($parts) > 1 ? mb_substr((string) end($parts), 0, 1) : '';
     return mb_strtoupper($first . $last);
 }
+
+/** Dropdown dengan label dan error. $options: value => label */
+function form_select(string $name, string $label, array $options, string $value = '', ?string $error = null, string $placeholder = 'Pilih…'): string
+{
+    $id = 'f_' . $name;
+    $html = '<div class="field"><label for="' . $id . '">' . e($label) . '</label>'
+        . '<select id="' . $id . '" name="' . e($name) . '" required'
+        . ($error ? ' aria-invalid="true" aria-describedby="' . $id . '-error"' : '') . '>'
+        . '<option value="">' . e($placeholder) . '</option>';
+    foreach ($options as $v => $text) {
+        $html .= '<option value="' . e((string) $v) . '"' . ((string) $v === $value ? ' selected' : '') . '>' . e($text) . '</option>';
+    }
+    return $html . '</select>' . ($error ? '<p class="error" id="' . $id . '-error">' . e($error) . '</p>' : '') . '</div>';
+}
+
+function format_datetime(?string $value): string
+{
+    if ($value === null || $value === '') {
+        return '—';
+    }
+    $bulan = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    $t = strtotime($value);
+    return date('j', $t) . ' ' . $bulan[(int) date('n', $t)] . ' ' . date('Y, H:i', $t);
+}
+
+function format_date(?string $value): string
+{
+    if ($value === null || $value === '') {
+        return '—';
+    }
+    $bulan = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    $t = strtotime($value);
+    return date('j', $t) . ' ' . $bulan[(int) date('n', $t)] . ' ' . date('Y', $t);
+}

@@ -21,6 +21,7 @@
             <?php foreach ($module['features'] as $f): ?><li><?= icon('check') ?><span><?= e($f) ?></span></li><?php endforeach; ?>
         </ul>
         <dl class="meta-list">
+            <div><dt>Tersedia di</dt><dd><?= e($module['location'] ? Modules::LOCATION_LABELS[$module['location']] : 'Kantor pusat') ?></dd></div>
             <div><dt>Permission</dt><dd><code><?= e($module['permission']) ?></code></dd></div>
             <div><dt>Alamat</dt><dd><code><?= e(Modules::href($module['group'], $module['slug'])) ?></code></dd></div>
         </dl>

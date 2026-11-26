@@ -2,6 +2,14 @@
 /** @var array $meta @var string $content @var array $user @var ?array $module */
 $current = $meta['path'];
 $roleName = implode(', ', $user['roles']) ?: 'Tanpa peran';
+$isVendor = Auth::isSuperAdmin() && $user['company_id'] === null;
+$branchLabel = $user['branch']['name'] ?? 'Semua lokasi';
+$branchKind = $user['branch'] ? Company::kind($user['branch']['type']) : null;
+$kindWord = $branchKind ? Company::KIND_LABELS[$branchKind] : 'Lokasi';
+$byKind = ['store' => [], 'warehouse' => []];
+foreach ($user['branches'] as $b) {
+    $byKind[Company::kind($b['type'])][] = $b;
+}
 ?>
 <!doctype html>
 <html lang="id">
@@ -25,7 +33,11 @@ $roleName = implode(', ', $user['roles']) ?: 'Tanpa peran';
             <a href="/app/dashboard" class="sidebar-logo"><img src="/assets/img/logo-white.svg" alt="Joinner POS" width="140" height="30"></a>
             <button class="icon-btn sidebar-close" type="button" data-sidebar-close aria-label="Tutup menu"><?= icon('plus') ?></button>
         </div>
-        <div class="sidebar-company"><span><?= icon('store') ?></span><div><small>Perusahaan</small><b><?= e($user['company_name']) ?></b></div></div>
+        <?php if ($isVendor): ?>
+        <div class="sidebar-company vendor"><span><?= icon('shield') ?></span><div><small>Akun vendor</small><b>Platform Joinner POS</b></div></div>
+        <?php else: ?>
+        <div class="sidebar-company"><span><?= icon('store') ?></span><div><small>Perusahaan</small><b><?= e((string) $user['company_name']) ?></b><em><?= icon($branchKind === 'warehouse' ? 'warehouse' : 'pin') ?><?= e($branchLabel) ?></em></div></div>
+        <?php endif; ?>
         <nav class="nav">
             <?php foreach (Modules::all() as $groupSlug => [$groupLabel, $items]):
                 $visible = array_filter($items, fn ($_, $slug) => Auth::can("$groupSlug.$slug.view"), ARRAY_FILTER_USE_BOTH);
@@ -35,7 +47,7 @@ $roleName = implode(', ', $user['roles']) ?: 'Tanpa peran';
                     if (Modules::href($groupSlug, $slug) === $current) $hasActive = true;
                 }
             ?>
-            <details class="nav-group"<?= $hasActive || $groupSlug === 'overview' ? ' open' : '' ?>>
+            <details class="nav-group<?= $groupSlug === 'platform' ? ' platform' : '' ?>"<?= $hasActive || in_array($groupSlug, ['overview', 'platform'], true) ? ' open' : '' ?>>
                 <summary><?= e($groupLabel) ?><?= icon('chevron', 'ico chev') ?></summary>
                 <?php foreach ($visible as $slug => [$label, $ic]): $href = Modules::href($groupSlug, $slug); ?>
                 <a href="<?= e($href) ?>" class="nav-item"<?= $href === $current ? ' aria-current="page"' : '' ?>><?= icon($ic) ?><span><?= e($label) ?></span></a>
@@ -53,9 +65,39 @@ $roleName = implode(', ', $user['roles']) ?: 'Tanpa peran';
                 <a href="/app/dashboard">Beranda</a>
                 <?php if (!empty($module)): ?>
                 <?= icon('chevron') ?><span><?= e($module['groupLabel']) ?></span>
-                <?= icon('chevron') ?><span aria-current="page"><?= e($module['label']) ?></span>
+                <?= icon('chevron') ?><span<?= empty($module['crumb']) ? ' aria-current="page"' : '' ?>><?= e($module['label']) ?></span>
+                <?php if (!empty($module['crumb'])): ?><?= icon('chevron') ?><span aria-current="page"><?= e($module['crumb']) ?></span><?php endif; ?>
                 <?php endif; ?>
             </nav>
+            <?php if ($user['company_id'] !== null): ?>
+            <?php if ($user['scope'] === 'branch' && count($user['branches']) === 1): ?>
+            <span class="branch-switch static <?= $branchKind ?>" title="Lokasi Anda"><?= icon($branchKind === 'warehouse' ? 'warehouse' : 'store') ?><span><small><?= $kindWord ?></small><b><?= e($branchLabel) ?></b></span></span>
+            <?php else: ?>
+            <details class="branch-switch <?= $branchKind ?>">
+                <summary aria-label="Pilih lokasi, saat ini <?= e($branchLabel) ?>"><?= icon($branchKind === 'warehouse' ? 'warehouse' : ($branchKind ? 'store' : 'pin')) ?><span><small><?= $kindWord ?></small><b><?= e($branchLabel) ?></b></span><?= icon('chevron', 'ico chev') ?></summary>
+                <div class="branch-pop">
+                    <p class="pop-title">Lihat data</p>
+                    <?php if ($user['scope'] !== 'branch'): ?>
+                    <form method="post" action="/app/branch/switch">
+                        <?= csrf_field() ?><input type="hidden" name="branch_id" value="0"><input type="hidden" name="back" value="<?= e($current) ?>">
+                        <button type="submit" class="pop-row"<?= $user['branch'] ? '' : ' aria-current="true"' ?>><?= icon('branches') ?><span>Semua lokasi<small>Tampilan kantor pusat</small></span></button>
+                    </form>
+                    <?php endif; ?>
+                    <?php foreach ($byKind as $k => $list): if (!$list) continue; ?>
+                    <p class="pop-title"><?= $k === 'store' ? 'Cabang · penjualan' : 'Gudang · pembelian & stok' ?></p>
+                    <?php foreach ($list as $b): ?>
+                    <form method="post" action="/app/branch/switch">
+                        <?= csrf_field() ?><input type="hidden" name="branch_id" value="<?= (int) $b['id'] ?>"><input type="hidden" name="back" value="<?= e($current) ?>">
+                        <button type="submit" class="pop-row"<?= ($user['branch']['id'] ?? null) == $b['id'] ? ' aria-current="true"' : '' ?>><?= icon($k === 'store' ? 'store' : 'warehouse') ?><span><?= e($b['name']) ?><small class="mono"><?= e($b['code']) ?></small></span></button>
+                    </form>
+                    <?php endforeach; ?>
+                    <?php endforeach; ?>
+                    <?php if (!$user['branches']): ?><p class="pop-empty">Belum ada cabang atau gudang aktif.</p><?php endif; ?>
+                    <?php if (Auth::can('admin.branches.manage')): ?><a class="pop-link" href="/app/admin/branches"><?= icon('plus') ?> Kelola cabang &amp; gudang</a><?php endif; ?>
+                </div>
+            </details>
+            <?php endif; ?>
+            <?php endif; ?>
             <details class="usermenu">
                 <summary>
                     <span class="avatar" aria-hidden="true"><?= e(initials($user['name'])) ?></span>
@@ -63,8 +105,9 @@ $roleName = implode(', ', $user['roles']) ?: 'Tanpa peran';
                     <?= icon('chevron', 'ico chev') ?>
                 </summary>
                 <div class="usermenu-pop">
-                    <p><b><?= e($user['name']) ?></b><small><?= e($user['email']) ?></small></p>
+                    <p><b><?= e($user['name']) ?></b><small><?= e((string) $user['username']) ?> · <?= e($user['email']) ?></small></p>
                     <span class="role-chip"><?= icon('shield') ?><?= e($roleName) ?></span>
+                    <a class="menu-row" href="/app/account/password"><?= icon('lock') ?> Ganti password</a>
                     <form method="post" action="/app/logout">
                         <?= csrf_field() ?>
                         <button type="submit" class="menu-row"><?= icon('logout') ?> Logout</button>

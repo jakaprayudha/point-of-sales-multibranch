@@ -1,6 +1,6 @@
 # Joinner POS
 
-MVP dengan PHP, HTML, dan JavaScript untuk shared hosting. Berisi landing page dan fondasi aplikasi: register Super Admin, login, reset password lewat email, dan navigasi seluruh modul.
+MVP dengan PHP, HTML, dan JavaScript untuk shared hosting. Berisi landing page dan fondasi aplikasi: Super Admin (vendor), perusahaan klien, Admin Head Office, login, reset password lewat email, dan navigasi seluruh modul.
 
 ## Menjalankan di lokal
 Butuh PHP 8.2+ dan MySQL/MariaDB.
@@ -15,15 +15,59 @@ php -S localhost:8000 -t public_html public_html/index.php   # atau buka lewat L
 Dengan `mail.driver = 'log'`, email (misalnya link reset password) tidak dikirim, tetapi ditulis ke `storage/logs/mail.log`.
 
 ## Aplikasi
+### Peran
+- **Super Admin**: akun vendor (pemilik platform), tidak terikat perusahaan. Hanya melihat menu **Platform Vendor**: perusahaan klien, cabang (hanya lihat), Admin Head Office, semua pengguna, dan audit log akun/administrasi. **Tidak** dapat membuka modul bisnis (POS, stok, pembelian, keuangan, laporan).
+- **HO Admin**: dibuat oleh Super Admin untuk setiap perusahaan klien. Dapat membuka semua modul operasional perusahaannya, tetapi tidak menu Platform. Membuka cabang, membuat Admin Cabang, dan dapat melihat semua cabang atau masuk ke satu cabang lewat pemilih cabang di topbar.
+- **Admin Cabang**: dibuat oleh HO Admin untuk satu **cabang**. Hanya untuk penjualan: POS, pesanan, retur, pelanggan, kas kasir, transfer, dan laporan penjualan.
+- **Admin Gudang**: dibuat oleh HO Admin untuk satu **gudang**. Hanya untuk pembelian dan stok: purchasing, inventory, operasi gudang, transfer, dan laporan stok.
+
+Admin Cabang dan Admin Gudang tidak memiliki menu Administration. Jika lokasinya dinonaktifkan, mereka tidak dapat login.
+
+### Cabang dan gudang
+| Jenis lokasi | Fungsi | Menu yang tersedia |
+|---|---|---|
+| Cabang | Penjualan | Sales, Customers, Cash Management, Sales Reports |
+| Gudang pusat / regional | Pembelian dan stok | Purchasing, Inventory, Warehouse, Inventory Reports |
+| Keduanya | Distribusi | Transfers, Dashboard Lokasi |
+
+Menu kantor pusat (Products, Administration, piutang/hutang, laporan margin dan kinerja cabang) hanya bergantung pada peran. Ketika HO Admin memilih sebuah lokasi di topbar, menu menyesuaikan jenis lokasi itu. Pada tampilan "Semua lokasi", semua menu tampil. Pemetaan menu ke jenis lokasi ada di `Modules::LOCATION`.
+
+Akun yang dibuat oleh admin lain wajib mengganti password awal saat login pertama (bisa dimatikan saat membuat akun).
+
+### Halaman
 | Alamat | Fungsi |
 |---|---|
 | `/app/register` | Mendaftarkan Super Admin pertama. Wajib memasukkan `setup_key` dari `config.php`. Setelah ada pengguna, halaman ini tertutup. |
-| `/app/login` | Login. Diblokir 15 menit setelah 5 kali salah. |
+| `/app/login` | Login dengan username atau email. Diblokir 15 menit setelah 5 kali salah. |
 | `/app/forgot-password` | Mengirim link reset password (berlaku 60 menit, sekali pakai). |
-| `/app/dashboard` | Dashboard dan daftar semua modul. |
+| `/app/account/password` | Ganti password. Sesi di perangkat lain berakhir setelahnya. |
+| `/app/platform/companies` | Super Admin: tambah, aktifkan, atau nonaktifkan perusahaan klien. Perusahaan nonaktif membuat semua penggunanya tidak bisa login. |
+| `/app/platform/admins` | Super Admin: buat Admin HO, kirim link reset password, aktifkan atau nonaktifkan akun. |
+| `/app/platform/branches` | Super Admin: cabang seluruh perusahaan (hanya lihat), filter per perusahaan dan status. |
+| `/app/platform/users` | Super Admin: semua pengguna dengan filter perusahaan, peran, status, dan pencarian; kirim reset atau aktif/nonaktif. |
+| `/app/platform/audit` | Super Admin: audit log kategori akun, platform, dan admin perusahaan. Aktivitas bisnis tidak ditampilkan. |
+| `/app/admin/branches` | HO Admin: buka cabang atau gudang, aktifkan/nonaktifkan, masuk ke lokasi. |
+| `/app/admin/branches/{id}` | HO Admin: detail lokasi dan adminnya (Admin Cabang atau Admin Gudang, sesuai jenis lokasi). |
+| `/app/overview/cabang` | Dashboard Lokasi: ringkasan penjualan untuk cabang, atau pembelian dan stok untuk gudang. |
+| `/app/dashboard` | Dashboard dan daftar semua modul. Admin Cabang diarahkan ke Dashboard Cabang. |
 | `/app/{grup}/{item}` | Halaman modul. Daftar modul ada di `app/Modules.php`. |
 
-Super Admin memiliki permission `*`, jadi dapat membuka semua modul. Peran lain nanti diberi permission berformat `grup.item.view`, misalnya `sales.pos.view`. Login, logout, register, dan reset password dicatat di tabel `audit_logs`.
+### Membuat Super Admin dari server
+Selain lewat `/app/register`, Super Admin bisa dibuat (misalnya untuk memulihkan akses) dengan:
+```bash
+php database/create-super-admin.php --name="Nama Lengkap" --username=nama --email=nama@domain.com
+```
+Password diminta lewat input, bukan ditulis di perintah.
+
+Permission berformat `grup.item.view`, misalnya `sales.pos.view`; `grup.*` berarti seluruh item di grup itu. Super Admin memiliki `platform.*`. Login, logout, perubahan password, serta aksi di menu Platform dicatat di tabel `audit_logs`.
+
+## Pengujian dengan database terpisah
+Jangan menguji di database yang sedang dipakai. Buat `config/config.test.php` (salinan `config.php` dengan `dbname=joinner_pos_test` dan `base_url` `http://localhost:8099`), lalu:
+```bash
+mysql -uroot -e "CREATE DATABASE joinner_pos_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
+JOINNER_CONFIG=$PWD/config/config.test.php php database/migrate.php
+JOINNER_CONFIG=$PWD/config/config.test.php php -S localhost:8099 -t public_html public_html/index.php
+```
 
 ## Struktur
 | Folder | Isi | Akses web |

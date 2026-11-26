@@ -1,7 +1,8 @@
 <?php
 declare(strict_types=1);
 
-$configFile = __DIR__ . '/../config/config.php';
+// JOINNER_CONFIG dapat menunjuk file konfigurasi lain (misalnya untuk database pengujian).
+$configFile = getenv('JOINNER_CONFIG') ?: __DIR__ . '/../config/config.php';
 if (!is_file($configFile)) {
     http_response_code(500);
     exit('Konfigurasi belum tersedia. Salin config/config.example.php menjadi config/config.php.');
@@ -19,4 +20,6 @@ require __DIR__ . '/icons.php';
 require __DIR__ . '/Mailer.php';
 require __DIR__ . '/Auth.php';
 require __DIR__ . '/Modules.php';
+require __DIR__ . '/Platform.php';
+require __DIR__ . '/Company.php';
 require __DIR__ . '/view_helpers.php';

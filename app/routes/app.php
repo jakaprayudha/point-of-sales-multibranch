@@ -28,6 +28,9 @@ $requireAuth = function () use ($path): array {
         $_SESSION['intended'] = $path;
         redirect('/app/login');
     }
+    if ($user['must_change_password'] && $path !== '/app/account/password') {
+        redirect('/app/account/password');
+    }
     return $user;
 };
 $usersExist = fn (): bool => (int) db()->query('SELECT COUNT(*) FROM users')->fetchColumn() > 0;
@@ -53,9 +56,13 @@ switch ($path) {
         $errors = [];
 
         if ($method === 'POST') {
-            $old = ['company' => input('company'), 'name' => input('name'), 'email' => mb_strtolower(input('email'))];
-            $password = (string) ($_POST['password'] ?? '');
-            $confirm = (string) ($_POST['password_confirmation'] ?? '');
+            $old = [
+                'name' => input('name'),
+                'username' => mb_strtolower(input('username')),
+                'email' => mb_strtolower(input('email')),
+                'password' => (string) ($_POST['password'] ?? ''),
+                'password_confirmation' => (string) ($_POST['password_confirmation'] ?? ''),
+            ];
 
             if (RateLimit::tooMany('register', ip_hash(), 10, 3600)) {
                 flash('error', 'Terlalu banyak percobaan. Silakan coba lagi dalam satu jam.');
@@ -65,18 +72,7 @@ switch ($path) {
                 RateLimit::hit('register', ip_hash());
                 $errors['setup_key'] = 'Kode setup tidak sesuai.';
             }
-            if ($old['company'] === '' || mb_strlen($old['company']) > 160) {
-                $errors['company'] = 'Nama perusahaan wajib diisi, maksimal 160 karakter.';
-            }
-            if ($old['name'] === '' || mb_strlen($old['name']) > 120) {
-                $errors['name'] = 'Nama lengkap wajib diisi, maksimal 120 karakter.';
-            }
-            if (!filter_var($old['email'], FILTER_VALIDATE_EMAIL) || mb_strlen($old['email']) > 160) {
-                $errors['email'] = 'Masukkan alamat email yang valid.';
-            }
-            if ($err = Auth::passwordError($password, $confirm, $old['email'])) {
-                $errors['password'] = $err;
-            }
+            $errors += Platform::validateUser($old);
 
             if (!$errors) {
                 $pdo = db();
@@ -86,31 +82,12 @@ switch ($path) {
                     if ($usersExist()) {
                         $authPage('closed', 'Pendaftaran Ditutup');
                     }
-                    $now = now();
-                    $pdo->beginTransaction();
-                    $pdo->prepare('INSERT INTO companies (name, created_at, updated_at) VALUES (?, ?, ?)')
-                        ->execute([$old['company'], $now, $now]);
-                    $companyId = (int) $pdo->lastInsertId();
-                    $pdo->prepare('INSERT INTO roles (company_id, code, name, is_system, created_at) VALUES (?, ?, ?, 1, ?)')
-                        ->execute([$companyId, 'super_admin', 'Super Admin', $now]);
-                    $roleId = (int) $pdo->lastInsertId();
-                    $pdo->prepare('INSERT INTO role_permissions (role_id, permission) VALUES (?, ?)')->execute([$roleId, '*']);
-                    $pdo->prepare('INSERT INTO users (company_id, name, email, password_hash, password_changed_at, created_at, updated_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)')
-                        ->execute([$companyId, $old['name'], $old['email'], password_hash($password, PASSWORD_DEFAULT), $now, $now, $now]);
-                    $userId = (int) $pdo->lastInsertId();
-                    $pdo->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (?, ?)')->execute([$userId, $roleId]);
-                    $pdo->commit();
-                } catch (Throwable $ex) {
-                    if ($pdo->inTransaction()) {
-                        $pdo->rollBack();
-                    }
-                    throw $ex;
+                    $userId = Platform::createSuperAdmin($old['name'], $old['username'], $old['email'], $old['password']);
                 } finally {
                     $pdo->query("SELECT RELEASE_LOCK('joinner_register')");
                 }
 
-                Audit::log('auth.register_super_admin', $companyId, $userId, 'user', (string) $userId);
+                Audit::log('auth.register_super_admin', null, $userId, 'user', (string) $userId);
                 Auth::login(['id' => $userId, 'session_version' => 1]);
                 flash('success', 'Akun Super Admin berhasil dibuat. Selamat datang di Joinner POS.');
                 redirect('/app/dashboard');
@@ -124,17 +101,17 @@ switch ($path) {
         $old = [];
         $error = null;
         if ($method === 'POST') {
-            $email = mb_strtolower(input('email'));
+            $login = mb_strtolower(input('login'));
             $password = (string) ($_POST['password'] ?? '');
-            $old['email'] = $email;
-            $key = $email . '|' . ip_hash();
+            $old['login'] = $login;
+            $key = $login . '|' . ip_hash();
 
             if (RateLimit::tooMany('login', $key, 5, 900) || RateLimit::tooMany('login_ip', ip_hash(), 30, 900)) {
                 $error = 'Terlalu banyak percobaan login. Silakan coba lagi dalam 15 menit.';
-            } elseif ($user = Auth::attempt($email, $password)) {
+            } elseif ($user = Auth::attempt($login, $password)) {
                 RateLimit::clear('login', $key);
                 Auth::login($user);
-                Audit::log('auth.login', (int) $user['company_id'], (int) $user['id']);
+                Audit::log('auth.login', $user['company_id'], (int) $user['id']);
                 $intended = $_SESSION['intended'] ?? '/app/dashboard';
                 unset($_SESSION['intended']);
                 // Hanya izinkan redirect ke halaman di dalam aplikasi.
@@ -142,7 +119,7 @@ switch ($path) {
             } else {
                 RateLimit::hit('login', $key);
                 RateLimit::hit('login_ip', ip_hash());
-                $error = 'Email atau password salah.';
+                $error = 'Username/email atau password salah.';
             }
         }
         $authPage('login', 'Login', ['old' => $old, 'error' => $error, 'canRegister' => !$usersExist()], $error ? 422 : 200);
@@ -152,7 +129,7 @@ switch ($path) {
             redirect('/app/dashboard');
         }
         if ($user = Auth::user()) {
-            Audit::log('auth.logout', (int) $user['company_id'], (int) $user['id']);
+            Audit::log('auth.logout', $user['company_id'], (int) $user['id']);
         }
         Auth::logout();
         flash('success', 'Anda telah logout.');
@@ -177,20 +154,8 @@ switch ($path) {
                 $stmt = db()->prepare('SELECT id, company_id, name, email FROM users WHERE email = ? AND is_active = 1');
                 $stmt->execute([$email]);
                 if ($user = $stmt->fetch()) {
-                    $token = bin2hex(random_bytes(32));
-                    $pdo = db();
-                    $pdo->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([$user['id']]);
-                    $pdo->prepare('INSERT INTO password_resets (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)')
-                        ->execute([$user['id'], hash('sha256', $token), date('Y-m-d H:i:s', time() + 3600), now()]);
-
-                    $link = url('/app/reset-password?token=' . $token);
-                    $sent = Mailer::send(
-                        $user['email'],
-                        'Reset password Joinner POS',
-                        "Halo {$user['name']},\n\nKami menerima permintaan untuk mereset password akun Joinner POS Anda.\n\nBuka link berikut untuk membuat password baru (berlaku 60 menit):\n$link\n\nJika Anda tidak meminta reset password, abaikan email ini. Password Anda tidak akan berubah.\n\nJoinner POS",
-                        reset_email_html($user['name'], $link)
-                    );
-                    Audit::log('auth.password_reset_requested', (int) $user['company_id'], (int) $user['id'], 'user', (string) $user['id'], ['email_sent' => $sent]);
+                    $sent = PasswordReset::send($user);
+                    Audit::log('auth.password_reset_requested', $user['company_id'], (int) $user['id'], 'user', (string) $user['id'], ['email_sent' => $sent]);
                 }
                 // Pesan sama untuk email terdaftar maupun tidak, agar daftar akun tidak bocor.
                 flash('success', 'Jika email tersebut terdaftar, link reset password sudah kami kirim. Periksa kotak masuk dan folder spam Anda.');
@@ -234,28 +199,89 @@ switch ($path) {
                     $authPage('reset-invalid', 'Link Tidak Berlaku', [], 410);
                 }
                 // Naikkan session_version agar semua sesi lama otomatis logout.
-                $pdo->prepare('UPDATE users SET password_hash = ?, password_changed_at = ?, session_version = session_version + 1, updated_at = ? WHERE id = ?')
+                $pdo->prepare('UPDATE users SET password_hash = ?, password_changed_at = ?, must_change_password = 0, session_version = session_version + 1, updated_at = ? WHERE id = ?')
                     ->execute([password_hash($password, PASSWORD_DEFAULT), now(), now(), $reset['user_id']]);
                 $pdo->prepare('DELETE FROM password_resets WHERE user_id = ? AND id <> ?')->execute([$reset['user_id'], $reset['id']]);
                 $pdo->commit();
 
                 unset($_SESSION['reset_token']);
-                Audit::log('auth.password_reset', (int) $reset['company_id'], (int) $reset['user_id'], 'user', (string) $reset['user_id']);
+                Audit::log('auth.password_reset', $reset['company_id'], (int) $reset['user_id'], 'user', (string) $reset['user_id']);
                 flash('success', 'Password berhasil diubah. Silakan login dengan password baru.');
                 redirect('/app/login');
             }
         }
         $authPage('reset', 'Buat Password Baru', ['email' => $reset['email'], 'error' => $error], $error ? 422 : 200);
 
+    // ---------------------------------------------------------------- Akun
+    case '/app/account/password':
+        $user = $requireAuth();
+        $errors = [];
+        if ($method === 'POST') {
+            $current = (string) ($_POST['current_password'] ?? '');
+            $password = (string) ($_POST['password'] ?? '');
+            $stmt = db()->prepare('SELECT password_hash FROM users WHERE id = ?');
+            $stmt->execute([$user['id']]);
+            if (RateLimit::tooMany('change_password', (string) $user['id'], 5, 900)) {
+                $errors['current_password'] = 'Terlalu banyak percobaan. Silakan coba lagi dalam 15 menit.';
+            } elseif (!password_verify($current, (string) $stmt->fetchColumn())) {
+                RateLimit::hit('change_password', (string) $user['id']);
+                $errors['current_password'] = 'Password saat ini salah.';
+            } elseif ($err = Auth::passwordError($password, (string) ($_POST['password_confirmation'] ?? ''), (string) $user['email'])) {
+                $errors['password'] = $err;
+            } elseif (hash_equals($current, $password)) {
+                $errors['password'] = 'Password baru harus berbeda dari password saat ini.';
+            }
+            if (!$errors) {
+                db()->prepare('UPDATE users SET password_hash = ?, must_change_password = 0, password_changed_at = ?,
+                        session_version = session_version + 1, updated_at = ? WHERE id = ?')
+                    ->execute([password_hash($password, PASSWORD_DEFAULT), now(), now(), $user['id']]);
+                db()->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([$user['id']]);
+                RateLimit::clear('change_password', (string) $user['id']);
+                Audit::log('auth.password_changed', $user['company_id'], (int) $user['id'], 'user', (string) $user['id']);
+                // Sesi lain berakhir; sesi ini diperbarui ke versi baru.
+                $_SESSION['ver'] = (int) $user['session_version'] + 1;
+                session_regenerate_id(true);
+                flash('success', 'Password berhasil diubah.');
+                redirect('/app/dashboard');
+            }
+        }
+        $appPage('account-password', 'Ganti Password', [
+            'user' => $user,
+            'module' => ['groupLabel' => 'Akun', 'label' => 'Ganti Password'],
+            'errors' => $errors,
+            'forced' => (bool) $user['must_change_password'],
+        ], $errors ? 422 : 200);
+
     // ---------------------------------------------------------------- Halaman aplikasi
     case '/app/dashboard':
         $user = $requireAuth();
-        $appPage('dashboard', 'Dashboard HO', ['user' => $user, 'module' => Modules::find('overview', 'dashboard')]);
+        // Pengguna cabang langsung ke Dashboard Cabang.
+        if ($user['scope'] === 'branch') {
+            redirect('/app/overview/cabang');
+        }
+        $appPage('dashboard', 'Dashboard', ['user' => $user,
+            'module' => Modules::find(Auth::isSuperAdmin() && $user['company_id'] === null ? 'platform' : 'overview', 'dashboard')]);
 }
+
+// Menu Platform (khusus Super Admin / vendor).
+if (str_starts_with($path, '/app/platform/')) {
+    $user = $requireAuth();
+    if (!Auth::isSuperAdmin()) {
+        $appPage('forbidden', 'Akses Ditolak', ['user' => $user, 'module' => null], 403);
+    }
+    require __DIR__ . '/platform.php';
+}
+
+// Cabang, Admin Cabang, pindah cabang, dan Dashboard Cabang.
+require __DIR__ . '/company.php';
 
 // /app/{grup}/{item}
 if (preg_match('#^/app/([a-z]+)/([a-z-]+)$#', $path, $m) && ($module = Modules::find($m[1], $m[2]))) {
     $user = $requireAuth();
+    // Menu tersedia untuk peran ini, tetapi bukan di jenis lokasi yang sedang dipilih.
+    if (Auth::hasPermission($module['permission']) && !Auth::locationAllows($module['permission'])) {
+        $appPage('wrong-location', $module['label'], ['user' => $user, 'module' => $module], 403);
+    }
     if (!Auth::can($module['permission'])) {
         $appPage('forbidden', 'Akses Ditolak', ['user' => $user, 'module' => $module], 403);
     }
@@ -264,24 +290,3 @@ if (preg_match('#^/app/([a-z]+)/([a-z-]+)$#', $path, $m) && ($module = Modules::
 
 $user = $requireAuth();
 $appPage('not-found', 'Halaman Tidak Ditemukan', ['user' => $user, 'module' => null], 404);
-
-/** Isi HTML email reset password. */
-function reset_email_html(string $name, string $link): string
-{
-    $name = e($name);
-    $link = e($link);
-    return <<<HTML
-<!doctype html><html lang="id"><body style="margin:0;background:#F7F8F6;font-family:Arial,Helvetica,sans-serif;color:#0F2433">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border:1px solid #DCE3E5;border-radius:12px">
-<tr><td style="padding:24px 32px;background:#0F2433;border-radius:12px 12px 0 0;color:#FFFFFF;font-size:20px;font-weight:bold">Joinner <span style="color:#EADFC9">POS</span></td></tr>
-<tr><td style="padding:32px">
-<p style="margin:0 0 16px;font-size:16px">Halo {$name},</p>
-<p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#4B5B6E">Kami menerima permintaan untuk mereset password akun Joinner POS Anda. Klik tombol di bawah untuk membuat password baru. Link berlaku selama 60 menit.</p>
-<p style="margin:0 0 24px"><a href="{$link}" style="display:inline-block;padding:12px 24px;background:#0D5962;color:#FFFFFF;text-decoration:none;border-radius:8px;font-weight:bold">Buat Password Baru</a></p>
-<p style="margin:0 0 8px;font-size:13px;color:#4B5B6E">Jika tombol tidak berfungsi, salin link ini ke browser:</p>
-<p style="margin:0 0 24px;font-size:13px;word-break:break-all"><a href="{$link}" style="color:#0D5962">{$link}</a></p>
-<p style="margin:0;font-size:13px;color:#4B5B6E">Jika Anda tidak meminta reset password, abaikan email ini. Password Anda tidak akan berubah.</p>
-</td></tr></table></td></tr></table></body></html>
-HTML;
-}

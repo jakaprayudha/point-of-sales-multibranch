@@ -27,33 +27,84 @@ final class Auth
             return null;
         }
 
-        $stmt = db()->prepare('SELECT u.id, u.company_id, u.name, u.email, u.is_active, u.session_version, c.name AS company_name
-            FROM users u JOIN companies c ON c.id = u.company_id WHERE u.id = ?');
+        $stmt = db()->prepare('SELECT u.id, u.company_id, u.name, u.username, u.email, u.is_active, u.must_change_password,
+                u.session_version, c.name AS company_name, c.is_active AS company_active
+            FROM users u LEFT JOIN companies c ON c.id = u.company_id WHERE u.id = ?');
         $stmt->execute([$id]);
         $user = $stmt->fetch();
 
-        // Password diganti atau akun dinonaktifkan: sesi lama tidak berlaku lagi.
-        if (!$user || !$user['is_active'] || (int) $user['session_version'] !== (int) ($_SESSION['ver'] ?? 0)) {
+        // Password diganti, akun atau perusahaan dinonaktifkan: sesi lama tidak berlaku lagi.
+        if (!$user || !$user['is_active'] || ($user['company_id'] !== null && !$user['company_active'])
+            || (int) $user['session_version'] !== (int) ($_SESSION['ver'] ?? 0)) {
             self::logout();
             return null;
         }
 
-        $stmt = db()->prepare('SELECT r.code, r.name, rp.permission FROM user_roles ur
+        $stmt = db()->prepare('SELECT r.code, r.name, r.scope, rp.permission FROM user_roles ur
             JOIN roles r ON r.id = ur.role_id
             LEFT JOIN role_permissions rp ON rp.role_id = r.id
             WHERE ur.user_id = ?');
         $stmt->execute([$id]);
         $user['roles'] = [];
         $user['permissions'] = [];
+        $scopes = [];
         foreach ($stmt->fetchAll() as $row) {
             $user['roles'][$row['code']] = $row['name'];
+            $scopes[$row['scope']] = true;
             if ($row['permission'] !== null) {
                 $user['permissions'][$row['permission']] = true;
             }
         }
+        // Cakupan terluas yang dimiliki: platform > company > branch.
+        $user['scope'] = isset($scopes['platform']) ? 'platform' : (isset($scopes['company']) ? 'company' : 'branch');
+
+        // Cabang yang boleh diakses: seluruh cabang aktif perusahaan, atau hanya cabang yang ditugaskan.
+        $user['branches'] = [];
+        if ($user['company_id'] !== null) {
+            if ($user['scope'] === 'branch') {
+                $stmt = db()->prepare('SELECT b.id, b.code, b.name, b.type FROM user_branches ub
+                    JOIN branches b ON b.id = ub.branch_id
+                    WHERE ub.user_id = ? AND b.company_id = ? AND b.is_active = 1 ORDER BY b.name');
+                $stmt->execute([$id, $user['company_id']]);
+            } else {
+                $stmt = db()->prepare('SELECT id, code, name, type FROM branches WHERE company_id = ? AND is_active = 1 ORDER BY name');
+                $stmt->execute([$user['company_id']]);
+            }
+            foreach ($stmt->fetchAll() as $b) {
+                $user['branches'][(int) $b['id']] = $b;
+            }
+        }
+        if ($user['scope'] === 'branch' && !$user['branches']) {
+            self::logout();
+            flash('error', 'Cabang Anda sedang nonaktif. Hubungi Admin HO.');
+            return null;
+        }
+
+        // Cabang aktif: pilihan di sesi bila masih diizinkan. Pengguna cabang selalu berada di salah satu cabangnya.
+        $current = (int) ($_SESSION['branch_id'] ?? 0);
+        if (!isset($user['branches'][$current])) {
+            $current = $user['scope'] === 'branch' ? (int) array_key_first($user['branches']) : 0;
+            $_SESSION['branch_id'] = $current ?: null;
+        }
+        $user['branch'] = $current ? $user['branches'][$current] : null;
 
         $_SESSION['last_activity'] = time();
         return self::$user = $user;
+    }
+
+    /** Pindah cabang aktif. 0 berarti semua cabang (hanya untuk cakupan perusahaan). */
+    public static function switchBranch(int $branchId): bool
+    {
+        $user = self::user();
+        if ($user === null) {
+            return false;
+        }
+        if ($branchId === 0 ? $user['scope'] === 'branch' : !isset($user['branches'][$branchId])) {
+            return false;
+        }
+        $_SESSION['branch_id'] = $branchId ?: null;
+        self::$loaded = false;
+        return true;
     }
 
     public static function check(): bool
@@ -61,7 +112,20 @@ final class Auth
         return self::user() !== null;
     }
 
+    /** Super Admin adalah akun vendor/platform dengan akses penuh. */
+    public static function isSuperAdmin(): bool
+    {
+        return isset(self::user()['roles']['super_admin']);
+    }
+
+    /** Izin membuka menu, termasuk kesesuaian jenis lokasi yang sedang dipilih. */
     public static function can(string $permission): bool
+    {
+        return self::hasPermission($permission) && self::locationAllows($permission);
+    }
+
+    /** Peran pengguna memiliki permission ini (tanpa memeriksa jenis lokasi). */
+    public static function hasPermission(string $permission): bool
     {
         $user = self::user();
         if ($user === null) {
@@ -75,11 +139,29 @@ final class Auth
         return isset($user['permissions'][$permission]) || isset($user['permissions']["$module.*"]);
     }
 
-    /** @return array|null data pengguna bila email dan password cocok */
-    public static function attempt(string $email, string $password): ?array
+    /**
+     * Saat sebuah lokasi dipilih, menu cabang (penjualan) hanya ada di cabang dan menu gudang
+     * (pembelian & stok) hanya ada di gudang. Tampilan semua cabang (kantor pusat) tidak dibatasi.
+     */
+    public static function locationAllows(string $permission): bool
     {
-        $stmt = db()->prepare('SELECT id, company_id, password_hash, is_active, session_version FROM users WHERE email = ?');
-        $stmt->execute([mb_strtolower($email)]);
+        $user = self::user();
+        $parts = explode('.', $permission);
+        if ($user === null || $user['branch'] === null || !isset($parts[1])) {
+            return true;
+        }
+        $where = Modules::location($parts[0], $parts[1]);
+        return !in_array($where, ['store', 'warehouse'], true) || $where === Company::kind($user['branch']['type']);
+    }
+
+    /** @return array|null data pengguna bila username/email dan password cocok */
+    public static function attempt(string $login, string $password): ?array
+    {
+        $login = mb_strtolower(trim($login));
+        $column = str_contains($login, '@') ? 'u.email' : 'u.username';
+        $stmt = db()->prepare("SELECT u.id, u.company_id, u.password_hash, u.is_active, u.session_version, c.is_active AS company_active
+            FROM users u LEFT JOIN companies c ON c.id = u.company_id WHERE $column = ?");
+        $stmt->execute([$login]);
         $user = $stmt->fetch();
 
         if (!$user) {
@@ -87,7 +169,8 @@ final class Auth
             password_verify($password, '$2y$12$cSjMHzeN7tdVSiwt9gUWy.XvCy53l4QOinSV587u4uvVnWlridQWe');
             return null;
         }
-        if (!password_verify($password, $user['password_hash']) || !$user['is_active']) {
+        if (!password_verify($password, $user['password_hash']) || !$user['is_active']
+            || ($user['company_id'] !== null && !$user['company_active'])) {
             return null;
         }
         if (password_needs_rehash($user['password_hash'], PASSWORD_DEFAULT)) {
@@ -124,6 +207,15 @@ final class Auth
         self::$loaded = true;
     }
 
+    /** @return string|null pesan error */
+    public static function usernameError(string $username): ?string
+    {
+        if (!preg_match('/^[a-z0-9][a-z0-9._-]{2,49}$/D', $username)) {
+            return 'Username 3–50 karakter: huruf kecil, angka, titik, garis bawah, atau tanda hubung.';
+        }
+        return null;
+    }
+
     /** Validasi password baru. @return string|null pesan error */
     public static function passwordError(string $password, string $confirm, string $email = ''): ?string
     {
@@ -143,6 +235,47 @@ final class Auth
             return 'Konfirmasi password tidak sama.';
         }
         return null;
+    }
+}
+
+/** Link reset password: dipakai oleh halaman lupa password dan oleh Super Admin. */
+final class PasswordReset
+{
+    /** Buat token baru (token lama dihapus) dan kirim link ke email pengguna. */
+    public static function send(array $user): bool
+    {
+        $token = bin2hex(random_bytes(32));
+        db()->prepare('DELETE FROM password_resets WHERE user_id = ?')->execute([$user['id']]);
+        db()->prepare('INSERT INTO password_resets (user_id, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?)')
+            ->execute([$user['id'], hash('sha256', $token), date('Y-m-d H:i:s', time() + 3600), now()]);
+
+        $link = url('/app/reset-password?token=' . $token);
+        return Mailer::send(
+            $user['email'],
+            'Reset password Joinner POS',
+            "Halo {$user['name']},\n\nKami menerima permintaan untuk mereset password akun Joinner POS Anda.\n\nBuka link berikut untuk membuat password baru (berlaku 60 menit):\n$link\n\nJika Anda tidak meminta reset password, abaikan email ini. Password Anda tidak akan berubah.\n\nJoinner POS",
+            self::html($user['name'], $link)
+        );
+    }
+
+    private static function html(string $name, string $link): string
+    {
+        $name = e($name);
+        $link = e($link);
+        return <<<HTML
+<!doctype html><html lang="id"><body style="margin:0;background:#F7F8F6;font-family:Arial,Helvetica,sans-serif;color:#0F2433">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#FFFFFF;border:1px solid #DCE3E5;border-radius:12px">
+<tr><td style="padding:24px 32px;background:#0F2433;border-radius:12px 12px 0 0;color:#FFFFFF;font-size:20px;font-weight:bold">Joinner <span style="color:#EADFC9">POS</span></td></tr>
+<tr><td style="padding:32px">
+<p style="margin:0 0 16px;font-size:16px">Halo {$name},</p>
+<p style="margin:0 0 24px;font-size:15px;line-height:1.6;color:#4B5B6E">Kami menerima permintaan untuk mereset password akun Joinner POS Anda. Klik tombol di bawah untuk membuat password baru. Link berlaku selama 60 menit.</p>
+<p style="margin:0 0 24px"><a href="{$link}" style="display:inline-block;padding:12px 24px;background:#0D5962;color:#FFFFFF;text-decoration:none;border-radius:8px;font-weight:bold">Buat Password Baru</a></p>
+<p style="margin:0 0 8px;font-size:13px;color:#4B5B6E">Jika tombol tidak berfungsi, salin link ini ke browser:</p>
+<p style="margin:0 0 24px;font-size:13px;word-break:break-all"><a href="{$link}" style="color:#0D5962">{$link}</a></p>
+<p style="margin:0;font-size:13px;color:#4B5B6E">Jika Anda tidak meminta reset password, abaikan email ini. Password Anda tidak akan berubah.</p>
+</td></tr></table></td></tr></table></body></html>
+HTML;
     }
 }
 
@@ -179,8 +312,46 @@ final class RateLimit
 
 final class Audit
 {
-    public static function log(string $action, ?int $companyId = null, ?int $userId = null, ?string $entityType = null, ?string $entityId = null, array $meta = []): void
+    /** Kategori yang boleh dilihat vendor (bukan aktivitas bisnis). */
+    public const CATEGORIES = [
+        'auth' => 'Akun & login',
+        'platform' => 'Platform vendor',
+        'company' => 'Admin perusahaan',
+    ];
+
+    public const LABELS = [
+        'auth.login' => 'Login',
+        'auth.logout' => 'Logout',
+        'auth.register_super_admin' => 'Daftar Super Admin',
+        'auth.password_reset_requested' => 'Minta reset password',
+        'auth.password_reset' => 'Reset password',
+        'auth.password_changed' => 'Ganti password',
+        'platform.super_admin_created_cli' => 'Super Admin dibuat (server)',
+        'platform.company_created' => 'Perusahaan dibuat',
+        'platform.company_activated' => 'Perusahaan diaktifkan',
+        'platform.company_deactivated' => 'Perusahaan dinonaktifkan',
+        'platform.ho_admin_created' => 'Admin HO dibuat',
+        'platform.user_activated' => 'Akun diaktifkan',
+        'platform.user_deactivated' => 'Akun dinonaktifkan',
+        'platform.password_reset_sent' => 'Link reset dikirim',
+        'company.branch_created' => 'Cabang dibuka',
+        'company.branch_activated' => 'Cabang diaktifkan',
+        'company.branch_deactivated' => 'Cabang dinonaktifkan',
+        'company.branch_admin_created' => 'Admin Cabang dibuat',
+        'company.warehouse_admin_created' => 'Admin Gudang dibuat',
+        'company.user_activated' => 'Akun diaktifkan',
+        'company.user_deactivated' => 'Akun dinonaktifkan',
+        'company.password_reset_sent' => 'Link reset dikirim',
+    ];
+
+    public static function label(string $action): string
     {
+        return self::LABELS[$action] ?? $action;
+    }
+
+    public static function log(string $action, int|string|null $companyId = null, ?int $userId = null, ?string $entityType = null, ?string $entityId = null, array $meta = []): void
+    {
+        $companyId = $companyId === null ? null : (int) $companyId;
         try {
             db()->prepare('INSERT INTO audit_logs (company_id, user_id, action, entity_type, entity_id, ip_hash, user_agent, meta, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')

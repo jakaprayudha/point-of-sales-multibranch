@@ -16,12 +16,46 @@ final class Modules
         5 => 'HO Analytics & Controls',
     ];
 
+    /**
+     * Jenis lokasi tempat menu tersedia: 'store' (cabang, penjualan), 'warehouse' (gudang, pembelian & stok),
+     * atau 'both'. Menu tanpa entri adalah menu kantor pusat (master data, administrasi, laporan gabungan).
+     * Kunci "grup.item" lebih spesifik daripada kunci "grup".
+     */
+    public const LOCATION = [
+        'sales' => 'store',
+        'customers' => 'store',
+        'finance.cash' => 'store',
+        'reports.sales' => 'store',
+        'purchasing' => 'warehouse',
+        'inventory' => 'warehouse',
+        'warehouse' => 'warehouse',
+        'reports.inventory' => 'warehouse',
+        'transfers' => 'both',
+        'overview.cabang' => 'both',
+    ];
+
+    public const LOCATION_LABELS = ['store' => 'Cabang', 'warehouse' => 'Gudang', 'both' => 'Cabang & gudang'];
+
+    public static function location(string $group, string $item): ?string
+    {
+        return self::LOCATION["$group.$item"] ?? self::LOCATION[$group] ?? null;
+    }
+
     public static function all(): array
     {
         return [
+            // Khusus Super Admin (vendor). Admin HO tidak diberi permission platform.*.
+            'platform' => ['Platform Vendor', [
+                'dashboard' => ['Dashboard Vendor', 'chart', 1, 'Ringkasan platform: perusahaan, pengguna, dan aktivitas akun.', [], true],
+                'companies' => ['Perusahaan Klien', 'store', 1, 'Daftar perusahaan pengguna Joinner POS.', ['Tambah perusahaan klien', 'Aktifkan atau nonaktifkan perusahaan', 'Jumlah cabang dan pengguna'], true],
+                'branches' => ['Cabang', 'pin', 1, 'Cabang dan gudang seluruh perusahaan klien (hanya lihat).', ['Filter per perusahaan', 'Status dan jumlah admin cabang'], true],
+                'admins' => ['Admin Head Office', 'shield', 1, 'Akun Admin Head Office untuk setiap perusahaan klien.', ['Buat Admin HO dengan password awal', 'Kirim link reset password', 'Aktifkan atau nonaktifkan akun'], true],
+                'users' => ['Semua Pengguna', 'users', 1, 'Seluruh akun pengguna di semua perusahaan.', ['Filter perusahaan, peran, dan status', 'Kirim link reset password', 'Aktifkan atau nonaktifkan akun'], true],
+                'audit' => ['Audit Log', 'files', 1, 'Riwayat aktivitas akun dan administrasi (tanpa transaksi bisnis).', ['Login, logout, dan perubahan password', 'Perubahan perusahaan, cabang, dan pengguna'], true],
+            ]],
             'overview' => ['Overview', [
                 'dashboard' => ['Dashboard HO', 'chart', 1, 'Ringkasan kondisi seluruh perusahaan.', ['Penjualan hari ini, MTD, dan YTD', 'Estimasi gross profit', 'Nilai dan total panjang stok', 'Transfer dan PO yang tertunda'], true],
-                'cabang' => ['Dashboard Cabang', 'store', 5, 'Ringkasan operasional untuk satu cabang.', ['Penjualan hari ini dan target', 'Stok cabang dan stok menipis', 'Transfer masuk dan keluar', 'Kasir aktif dan status closing']],
+                'cabang' => ['Dashboard Lokasi', 'store', 1, 'Ringkasan operasional untuk satu cabang atau gudang.', ['Cabang: penjualan, transaksi, dan kas', 'Gudang: stok, penerimaan, dan pengiriman', 'Transfer masuk dan keluar'], true],
             ]],
             'sales' => ['Sales', [
                 'pos' => ['POS', 'scan', 2, 'Layar kasir untuk penjualan kain dan produk lain.', ['Scan barcode produk atau roll', 'Input panjang kain dengan desimal', 'Pilih roll sumber, termasuk dari beberapa roll', 'Diskon sesuai hak akses', 'Pembayaran, split payment, dan struk']],
@@ -74,7 +108,7 @@ final class Modules
                 'branches' => ['Branch Performance', 'branches', 5, 'Perbandingan kinerja cabang.', ['Penjualan dan target per cabang', 'Perbandingan antar-wilayah']],
             ]],
             'admin' => ['Administration', [
-                'branches' => ['Branches & Warehouses', 'pin', 1, 'Struktur organisasi dan lokasi stok.', ['Wilayah, cabang, dan gudang', 'Lokasi stok per cabang', 'Tipe lokasi, termasuk transit dan karantina']],
+                'branches' => ['Branches & Warehouses', 'pin', 1, 'Struktur organisasi dan lokasi stok.', ['Buka cabang dan gudang', 'Admin Cabang per cabang', 'Wilayah dan status lokasi'], true],
                 'users' => ['Users & Roles', 'users', 1, 'Pengguna, peran, dan hak akses.', ['Tambah dan nonaktifkan pengguna', 'Peran sesuai PRD', 'Permission per modul, aksi, dan lokasi']],
                 'pricing' => ['Pricing & Promotions', 'percent', 4, 'Harga dan promosi.', ['Price list per cabang, pelanggan, atau periode', 'Diskon dan voucher', 'Histori perubahan harga']],
                 'approvals' => ['Approval Settings', 'shield', 5, 'Aturan persetujuan.', ['Limit diskon, void, dan penyesuaian stok', 'Alur persetujuan bertingkat']],
@@ -101,11 +135,19 @@ final class Modules
             'description' => $desc,
             'features' => $features,
             'permission' => "$group.$item.view",
+            'ready' => !empty($all[$group][1][$item][5]),
+            'location' => self::location($group, $item),
         ];
+    }
+
+    /** Grup modul operasional (semua kecuali platform), untuk permission peran perusahaan. */
+    public static function clientGroups(): array
+    {
+        return array_values(array_diff(array_keys(self::all()), ['platform']));
     }
 
     public static function href(string $group, string $item): string
     {
-        return $group === 'overview' && $item === 'dashboard' ? '/app/dashboard' : "/app/$group/$item";
+        return $item === 'dashboard' && in_array($group, ['overview', 'platform'], true) ? '/app/dashboard' : "/app/$group/$item";
     }
 }
