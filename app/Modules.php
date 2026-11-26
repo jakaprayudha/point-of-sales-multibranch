@@ -64,10 +64,10 @@ final class Modules
                 'returns' => ['Returns', 'swap', 2, 'Retur penjualan penuh atau sebagian.', ['Merujuk transaksi asal', 'Kondisi baik kembali ke roll asal', 'Barang rusak tidak masuk stok', 'Refund proporsional termasuk diskon'], true],
             ]],
             'products' => ['Products', [
-                'catalog' => ['Product Catalog', 'package', 1, 'Master data kain dan produk.', ['SKU, nama, kategori, dan brand', 'Bahan, lebar, dan GSM', 'Supplier utama dan foto produk', 'Status aktif'], true],
-                'categories' => ['Categories', 'layers', 1, 'Kategori dan subkategori produk.', ['Struktur kategori bertingkat', 'Dipakai untuk filter dan laporan']],
-                'variants' => ['Variants', 'tag', 1, 'Varian warna, motif, lebar, dan grade.', ['SKU unik per varian yang stoknya dibedakan', 'Satuan dasar dan satuan transaksi', 'Konversi meter, yard, dan centimeter']],
-                'barcode' => ['Barcode', 'qr', 1, 'Barcode untuk produk dan roll.', ['Barcode per SKU', 'Barcode atau QR per roll', 'Cetak label']],
+                'catalog' => ['Product Catalog', 'package', 1, 'Master data kain dan produk.', ['Tambah dan ubah produk beserta varian', 'Bahan, lebar, GSM, brand, dan supplier utama', 'Foto produk', 'Mode jual per meter atau per pcs'], true],
+                'categories' => ['Categories', 'layers', 1, 'Kategori dan subkategori produk.', ['Kategori dua tingkat', 'Aktif / nonaktif', 'Jumlah produk per kategori'], true],
+                'variants' => ['Variants', 'tag', 1, 'Varian warna, motif, lebar, dan grade.', ['SKU unik per varian', 'Barcode otomatis (EAN-13 internal)', 'Harga dan stok per varian'], true],
+                'barcode' => ['Barcode', 'qr', 1, 'Barcode untuk produk dan roll.', ['Label varian dengan harga', 'Label per roll', 'Ukuran thermal dan A4'], true],
             ]],
             'inventory' => ['Inventory', [
                 'overview' => ['Stock Overview', 'grid', 3, 'Posisi stok di semua lokasi.', ['Stok tersedia, reserved, dan in-transit', 'Stok rusak dan karantina', 'Stok menipis dan dead stock']],

@@ -278,7 +278,10 @@ if (str_starts_with($path, '/app/platform/')) {
 // Cabang, Admin Cabang, pindah cabang, dan Dashboard Cabang.
 require __DIR__ . '/company.php';
 
-// Katalog produk, POS, shift kasir, dan riwayat penjualan.
+// Menu Products: katalog, kategori, varian, barcode.
+require __DIR__ . '/products.php';
+
+// POS, shift kasir, pesanan, retur, dan riwayat penjualan.
 require __DIR__ . '/pos.php';
 
 // /app/{grup}/{item}

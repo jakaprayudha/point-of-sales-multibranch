@@ -101,6 +101,13 @@
         });
     });
 
+    // Kotak centang "pilih semua" dalam tabel.
+    document.querySelectorAll('[data-check-all]').forEach(function (all) {
+        all.addEventListener('change', function () {
+            all.closest('table').querySelectorAll('tbody input[type=checkbox]').forEach(function (c) { c.checked = all.checked; });
+        });
+    });
+
     // Filter dropdown langsung diterapkan saat dipilih.
     document.querySelectorAll('[data-autosubmit]').forEach(function (el) {
         el.addEventListener('change', function () { el.form.submit(); });

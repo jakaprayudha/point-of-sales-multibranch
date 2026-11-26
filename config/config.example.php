@@ -43,6 +43,9 @@ return [
     // String acak panjang (minimal 32 karakter). Dipakai untuk menyamarkan alamat IP.
     'app_key' => 'GANTI-DENGAN-STRING-ACAK',
 
+    // Folder unggahan (foto produk) di luar public_html. Kosongkan untuk memakai storage/uploads.
+    'upload_dir' => '',
+
     // Kode yang wajib dimasukkan saat mendaftarkan Super Admin pertama di /app/register.
     // Selama masih kosong, pendaftaran tidak dapat dilakukan. Setelah Super Admin terdaftar,
     // halaman register tertutup otomatis.

@@ -8,4 +8,7 @@ storage/sessions/*
 !storage/logs/
 storage/logs/*
 !storage/logs/.gitkeep
+!storage/uploads/
+storage/uploads/*
+!storage/uploads/.gitkeep
 .DS_Store

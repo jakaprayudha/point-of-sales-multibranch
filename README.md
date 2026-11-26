@@ -61,6 +61,24 @@ Password diminta lewat input, bukan ditulis di perintah.
 
 Permission berformat `grup.item.view`, misalnya `sales.pos.view`; `grup.*` berarti seluruh item di grup itu. Super Admin memiliki `platform.*`. Login, logout, perubahan password, serta aksi di menu Platform dicatat di tabel `audit_logs`.
 
+## Fase 1: Products
+| Alamat | Fungsi |
+|---|---|
+| `/app/products/catalog` | Daftar produk dengan filter kategori, mode jual, dan status. Stok mengikuti lokasi terpilih. |
+| `/app/products/catalog/new`, `/{id}` | Tambah atau ubah produk beserta variannya. Admin Cabang dan Admin Gudang hanya bisa melihat. |
+| `/app/products/categories` | Kategori dan subkategori (dua tingkat), dengan aksi aktif/nonaktif. |
+| `/app/products/variants` | Semua varian: SKU, barcode, harga, dan stok, dengan filter stok kosong. |
+| `/app/products/barcode` | Cetak label Code 128 untuk varian (dengan harga) atau roll. Ukuran label: thermal 50×30, 38×25, atau A4. |
+
+Aturan:
+- Data produk sesuai PRD 4.1: kode, nama, kategori, brand, bahan, lebar, GSM, supplier utama (teks; akan terhubung ke modul Purchasing), deskripsi, foto, dan status.
+- Mode jual: **Kain** (per meter/yard, stok per roll) atau **Satuan** (per pcs). Mode terkunci setelah produk punya stok atau transaksi.
+- SKU dan barcode unik per perusahaan. Barcode kosong dibuat otomatis sebagai EAN-13 internal (awalan `2`, check digit valid).
+- Varian tidak dihapus. Nonaktifkan bila tidak dijual lagi agar riwayat tetap utuh.
+- Perubahan harga tercatat di audit log (`products.price_changed`, berisi harga lama dan baru).
+- Foto (JPG/PNG/WebP, maks. 2 MB) divalidasi dan di-encode ulang dengan GD: metadata dihapus dan sisi terpanjang dibatasi 1.200 px. Foto disimpan di `storage/uploads` (di luar `public_html`) dan dilayani lewat `/app/files/product/{id}` setelah login. **Pastikan `storage/uploads` dapat ditulis di hosting.**
+- Barcode Code 128 dibuat di server tanpa library tambahan, dan bisa dipindai langsung di POS.
+
 ## Fase 2: POS
 | Alamat | Fungsi |
 |---|---|
@@ -105,10 +123,10 @@ Aturan:
 - **Kas seharusnya di shift** = saldo awal + tunai penjualan − kembalian + uang muka tunai − uang muka dikembalikan tunai − refund retur tunai.
 - Nomor dokumen: pesanan `SO/{cabang}/{yymm}/{urut}`, retur `RTN/{cabang}/{yymm}/{urut}`.
 
-Belum dibuat: approval untuk diskon di atas batas dan retur di luar kebijakan oleh peran cabang, store credit, master produk (tambah/ubah), serta penerimaan stok dan transfer dari gudang.
+Belum dibuat: approval untuk diskon di atas batas dan retur di luar kebijakan oleh peran cabang, store credit, serta penerimaan stok dan transfer dari gudang.
 
 ## Pengujian dengan database terpisah
-Jangan menguji di database yang sedang dipakai. Buat `config/config.test.php` (salinan `config.php` dengan `dbname=joinner_pos_test` dan `base_url` `http://localhost:8099`), lalu:
+Jangan menguji di database yang sedang dipakai. Buat `config/config.test.php` (salinan `config.php` dengan `dbname=joinner_pos_test`, `base_url` `http://localhost:8099`, dan `upload_dir` ke folder terpisah), lalu:
 ```bash
 mysql -uroot -e "CREATE DATABASE joinner_pos_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
 JOINNER_CONFIG=$PWD/config/config.test.php php database/migrate.php
@@ -130,7 +148,7 @@ JOINNER_CONFIG=$PWD/config/config.test.php php -S localhost:8099 -t public_html 
 ## Deploy ke shared hosting
 Butuh PHP 8.2+ dengan `pdo_mysql`, `mbstring`, dan `openssl`, Apache/LiteSpeed dengan rewrite, serta MySQL 5.7+ atau MariaDB 10.3+.
 
-1. Unggah `app/`, `config/`, `database/`, dan `storage/` ke satu tingkat **di atas** `public_html`. Unggah isi `public_html/` ke `public_html`. Pastikan `storage/sessions` dan `storage/logs` dapat ditulis oleh PHP.
+1. Unggah `app/`, `config/`, `database/`, dan `storage/` ke satu tingkat **di atas** `public_html`. Unggah isi `public_html/` ke `public_html`. Pastikan `storage/sessions`, `storage/logs`, dan `storage/uploads` dapat ditulis oleh PHP.
 2. Buat database. Jika ada SSH, jalankan `php database/migrate.php`. Jika tidak, impor file di `database/migrations/` lewat phpMyAdmin **sesuai urutan nama**.
 3. Di `config/config.php`: isi `base_url`, koneksi `db`, `app_key` acak, `setup_key`, dan pengaturan `mail` (SMTP dari akun email hosting). Pastikan `debug` bernilai `false`.
 4. Pasang SSL, lalu aktifkan redirect HTTPS di `public_html/.htaccess`.

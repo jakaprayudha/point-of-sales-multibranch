@@ -235,42 +235,6 @@ if (preg_match('#^/app/sales/receipt/(\d+)$#', $path, $rm)) {
     exit;
 }
 
-// ---------------------------------------------------------------- Katalog produk
-if ($path === '/app/products/catalog') {
-    $user = $requireAuth();
-    $module = Modules::find('products', 'catalog');
-    if (!Auth::can($module['permission']) || $user['company_id'] === null) {
-        $appPage('forbidden', 'Akses Ditolak', compact('user', 'module'), 403);
-    }
-    $companyId = (int) $user['company_id'];
-    $canSeed = Auth::hasPermission('products.catalog.manage');
-
-    if ($method === 'POST' && input('action') === 'seed_demo' && $canSeed) {
-        try {
-            $count = Demo::seed($companyId, (int) $user['id']);
-            Audit::log('company.demo_data_seeded', $companyId, (int) $user['id'], null, null, $count);
-            flash('success', "Data demo dibuat: {$count['products']} produk, {$count['variants']} varian, dan {$count['rolls']} roll di {$count['locations']} lokasi.");
-        } catch (RuntimeException $ex) {
-            flash('error', $ex->getMessage());
-        }
-        redirect('/app/products/catalog');
-    }
-
-    $branchFilter = $user['branch'] ? (int) $user['branch']['id'] : null;
-    $branchIds = $branchFilter ? [$branchFilter] : array_keys($user['branches']);
-    $in = $branchIds ? implode(',', array_map('intval', $branchIds)) : '0';
-    $stmt = db()->prepare("SELECT v.id, v.sku, v.barcode, v.color_name, v.color_hex, v.pattern, v.price,
-            p.code, p.name, p.material, p.width_cm, p.sell_mode, c.name AS category,
-            (SELECT COALESCE(SUM(r.remaining_length), 0) FROM rolls r WHERE r.variant_id = v.id AND r.branch_id IN ($in) AND r.status IN ('available','partial')) AS roll_stock,
-            (SELECT COUNT(*) FROM rolls r WHERE r.variant_id = v.id AND r.branch_id IN ($in) AND r.remaining_length > 0 AND r.status IN ('available','partial')) AS roll_count,
-            (SELECT COALESCE(SUM(b.qty), 0) FROM inventory_balances b WHERE b.variant_id = v.id AND b.branch_id IN ($in)) AS unit_stock
-        FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN product_categories c ON c.id = p.category_id
-        WHERE v.company_id = ? ORDER BY c.name, p.name, v.color_name");
-    $stmt->execute([$companyId]);
-    $variants = $stmt->fetchAll();
-    $appPage('catalog', $module['label'], compact('user', 'module', 'variants', 'canSeed'));
-}
-
 // ---------------------------------------------------------------- Retur penjualan
 if ($path === '/app/sales/returns' || preg_match('#^/app/sales/returns/(new|\d+)(/print)?$#', $path, $tm)) {
     $sub = $tm[1] ?? null;
