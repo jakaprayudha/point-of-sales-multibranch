@@ -58,13 +58,13 @@ final class Modules
                 'cabang' => ['Dashboard Lokasi', 'store', 1, 'Ringkasan operasional untuk satu cabang atau gudang.', ['Cabang: penjualan, transaksi, dan kas', 'Gudang: stok, penerimaan, dan pengiriman', 'Transfer masuk dan keluar'], true],
             ]],
             'sales' => ['Sales', [
-                'pos' => ['POS', 'scan', 2, 'Layar kasir untuk penjualan kain dan produk lain.', ['Scan barcode produk atau roll', 'Input panjang kain dengan desimal', 'Pilih roll sumber, termasuk dari beberapa roll', 'Diskon sesuai hak akses', 'Pembayaran, split payment, dan struk']],
+                'pos' => ['POS', 'scan', 2, 'Layar kasir untuk penjualan kain dan produk lain.', ['Scan barcode produk atau roll', 'Input panjang kain dengan desimal', 'Pilih roll sumber, termasuk dari beberapa roll', 'Diskon sesuai hak akses', 'Pembayaran, split payment, dan struk'], true],
                 'orders' => ['Sales Orders', 'clipboard', 2, 'Pesanan pelanggan sebelum barang diserahkan.', ['Pesanan grosir dan reseller', 'Reservasi stok untuk pesanan', 'Status pesanan']],
-                'history' => ['Sales History', 'receipt', 2, 'Riwayat transaksi penjualan.', ['Pencarian transaksi', 'Cetak ulang struk dengan audit log', 'Void dengan alasan dan persetujuan']],
+                'history' => ['Sales History', 'receipt', 2, 'Riwayat transaksi penjualan.', ['Pencarian transaksi', 'Cetak ulang struk dengan audit log', 'Void dengan alasan dan persetujuan'], true],
                 'returns' => ['Returns', 'swap', 2, 'Retur penjualan penuh atau sebagian.', ['Merujuk transaksi asal', 'Pemeriksaan kondisi barang', 'Restock atau karantina', 'Refund atau store credit']],
             ]],
             'products' => ['Products', [
-                'catalog' => ['Product Catalog', 'package', 1, 'Master data kain dan produk.', ['SKU, nama, kategori, dan brand', 'Bahan, lebar, dan GSM', 'Supplier utama dan foto produk', 'Status aktif']],
+                'catalog' => ['Product Catalog', 'package', 1, 'Master data kain dan produk.', ['SKU, nama, kategori, dan brand', 'Bahan, lebar, dan GSM', 'Supplier utama dan foto produk', 'Status aktif'], true],
                 'categories' => ['Categories', 'layers', 1, 'Kategori dan subkategori produk.', ['Struktur kategori bertingkat', 'Dipakai untuk filter dan laporan']],
                 'variants' => ['Variants', 'tag', 1, 'Varian warna, motif, lebar, dan grade.', ['SKU unik per varian yang stoknya dibedakan', 'Satuan dasar dan satuan transaksi', 'Konversi meter, yard, dan centimeter']],
                 'barcode' => ['Barcode', 'qr', 1, 'Barcode untuk produk dan roll.', ['Barcode per SKU', 'Barcode atau QR per roll', 'Cetak label']],
@@ -97,7 +97,7 @@ final class Modules
                 'groups' => ['Customer Groups', 'layers', 4, 'Kelompok pelanggan dan price group.', ['Harga khusus per kelompok']],
             ]],
             'finance' => ['Finance', [
-                'cash' => ['Cash Management', 'cash', 2, 'Shift kasir dan kas.', ['Buka dan tutup shift', 'Kas masuk dan keluar', 'Rekonsiliasi dan selisih kas']],
+                'cash' => ['Cash Management', 'cash', 2, 'Shift kasir dan kas.', ['Buka dan tutup shift', 'Kas masuk dan keluar', 'Rekonsiliasi dan selisih kas'], true],
                 'receivables' => ['Receivables', 'trend', 4, 'Ringkasan piutang pelanggan.', ['Piutang per pelanggan', 'Penerimaan pembayaran']],
                 'payables' => ['Payables', 'receipt', 4, 'Ringkasan hutang supplier.', ['Hutang per supplier', 'Jatuh tempo']],
             ]],

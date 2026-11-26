@@ -61,6 +61,30 @@ Password diminta lewat input, bukan ditulis di perintah.
 
 Permission berformat `grup.item.view`, misalnya `sales.pos.view`; `grup.*` berarti seluruh item di grup itu. Super Admin memiliki `platform.*`. Login, logout, perubahan password, serta aksi di menu Platform dicatat di tabel `audit_logs`.
 
+## Fase 2: POS
+| Alamat | Fungsi |
+|---|---|
+| `/app/sales/pos` | Layar kasir. Berjalan di **cabang** dengan shift terbuka. |
+| `/app/finance/cash` | Buka dan tutup shift kasir. Saat ditutup, kas yang dihitung dibandingkan dengan kas seharusnya. |
+| `/app/sales/history` | Riwayat penjualan beserta detailnya. |
+| `/app/sales/receipt/{id}` | Struk 80 mm, siap cetak di printer thermal melalui browser. |
+| `/app/products/catalog` | Katalog dan stok. Admin HO dapat mengisi **data demo** jika katalog masih kosong. |
+
+Aturan transaksi:
+- Kain dijual per meter atau yard. 1 yard = 0,9144 m, dibulatkan ke 3 desimal. Stok disimpan dalam meter.
+- Satu baris bisa mengambil panjang dari beberapa roll. Penjualan yang melebihi sisa roll ditolak.
+- Harga selalu diambil dari server dan disimpan sebagai snapshot di baris penjualan.
+- Checkout berjalan dalam satu transaksi database. Roll dikunci dengan `SELECT ... FOR UPDATE`, sehingga dua kasir tidak bisa menjual sisa kain yang sama.
+- Setiap checkout membawa `idempotency_key`. Kiriman ulang mengembalikan penjualan yang sama, tidak mencatat dua kali.
+- Setiap pengurangan stok tercatat di `inventory_movements` (tipe `sales_issue`).
+- Batas diskon: Admin Cabang 10%, HO Admin 100%. Approval untuk diskon di atas batas belum dibuat.
+- Kembalian hanya dari tunai. Pembayaran non-tunai tidak boleh melebihi total.
+- Nomor transaksi: `INV/{kode cabang}/{yymm}/{urut}`.
+
+Isi data demo dari server: `php database/seed-demo.php --company=KODE`.
+
+Belum dibuat: retur dan void penjualan, approval diskon, master produk (tambah/ubah), serta penerimaan stok dari gudang.
+
 ## Pengujian dengan database terpisah
 Jangan menguji di database yang sedang dipakai. Buat `config/config.test.php` (salinan `config.php` dengan `dbname=joinner_pos_test` dan `base_url` `http://localhost:8099`), lalu:
 ```bash

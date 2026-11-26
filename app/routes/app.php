@@ -37,6 +37,9 @@ $usersExist = fn (): bool => (int) db()->query('SELECT COUNT(*) FROM users')->fe
 
 // Semua form wajib membawa token CSRF yang valid.
 if ($method === 'POST' && !csrf_valid()) {
+    if (str_contains((string) ($_SERVER['CONTENT_TYPE'] ?? ''), 'application/json')) {
+        json_response(['error' => 'Sesi sudah berakhir. Muat ulang halaman.'], 419);
+    }
     flash('error', 'Sesi form sudah berakhir. Silakan coba lagi.');
     redirect($path);
 }
@@ -274,6 +277,9 @@ if (str_starts_with($path, '/app/platform/')) {
 
 // Cabang, Admin Cabang, pindah cabang, dan Dashboard Cabang.
 require __DIR__ . '/company.php';
+
+// Katalog produk, POS, shift kasir, dan riwayat penjualan.
+require __DIR__ . '/pos.php';
 
 // /app/{grup}/{item}
 if (preg_match('#^/app/([a-z]+)/([a-z-]+)$#', $path, $m) && ($module = Modules::find($m[1], $m[2]))) {

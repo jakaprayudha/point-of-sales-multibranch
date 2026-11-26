@@ -1,0 +1,503 @@
+<?php
+declare(strict_types=1);
+
+/** Angka desimal dengan bcmath. Panjang dalam meter (3 desimal), uang dalam rupiah (2 desimal). */
+final class Num
+{
+    public const METERS_PER_YARD = '0.9144';
+
+    /** Ubah input pengguna ("2,75" atau "2.75") menjadi string desimal, atau null bila tidak valid. */
+    public static function parse(mixed $value, int $maxDecimals = 3): ?string
+    {
+        if (is_int($value)) {
+            $value = (string) $value;
+        }
+        if (!is_string($value)) {
+            return null;
+        }
+        $value = str_replace(',', '.', trim($value));
+        $fraction = $maxDecimals > 0 ? '(\.\d{1,' . $maxDecimals . '})?' : '';
+        if (!preg_match('/^\d{1,9}' . $fraction . '$/D', $value)) {
+            return null;
+        }
+        return bcadd($value, '0', $maxDecimals);
+    }
+
+    /** Pembulatan setengah ke atas untuk angka positif. */
+    public static function round(string $value, int $scale): string
+    {
+        $half = '0.' . str_repeat('0', $scale) . '5';
+        return bcadd(bcadd($value, $half, $scale + 1), '0', $scale);
+    }
+
+    public static function isZero(string $value): bool
+    {
+        return bccomp($value, '0', 3) === 0;
+    }
+
+    /** Format tampilan Indonesia: 1.234,5 */
+    public static function format(string|float|int|null $value, int $decimals = 0): string
+    {
+        return number_format((float) $value, $decimals, ',', '.');
+    }
+
+    /** Panjang: tanpa nol berlebih, minimal 2 desimal ("2,75", "48,00"). */
+    public static function length(string|float|null $value): string
+    {
+        $s = rtrim(rtrim(number_format((float) $value, 3, '.', ''), '0'), '.');
+        $decimals = str_contains($s, '.') ? max(2, strlen(substr($s, strpos($s, '.') + 1))) : 2;
+        return number_format((float) $value, $decimals, ',', '.');
+    }
+}
+
+final class Pos
+{
+    public const UOM_LABELS = ['m' => 'meter', 'yd' => 'yard', 'pcs' => 'pcs'];
+
+    public const PAYMENT_METHODS = [
+        'cash' => 'Tunai',
+        'qris' => 'QRIS',
+        'debit' => 'Kartu Debit',
+        'credit' => 'Kartu Kredit',
+        'transfer' => 'Transfer Bank',
+        'ewallet' => 'E-Wallet',
+    ];
+
+    /** Batas diskon transaksi (persen dari subtotal) per peran. Di atas batas memerlukan approval (fase berikutnya). */
+    public const DISCOUNT_LIMITS = ['ho_admin' => 100, 'branch_admin' => 10];
+
+    public static function discountLimit(array $user): int
+    {
+        $limit = 0;
+        foreach (array_keys($user['roles']) as $code) {
+            $limit = max($limit, self::DISCOUNT_LIMITS[$code] ?? 0);
+        }
+        return $limit;
+    }
+
+    // ------------------------------------------------------------------ Katalog
+
+    /** Cari varian berdasarkan SKU, barcode, nama, warna, atau kode roll. Menyertakan stok di lokasi ini. */
+    public static function search(int $companyId, int $branchId, string $q): array
+    {
+        $q = trim($q);
+        if ($q === '') {
+            return [];
+        }
+        // Scan kode roll: langsung ke varian roll tersebut, dengan roll terpilih.
+        $stmt = db()->prepare("SELECT r.id, r.variant_id FROM rolls r
+            WHERE r.company_id = ? AND r.branch_id = ? AND r.roll_code = ? AND r.remaining_length > 0 AND r.status IN ('available', 'partial')");
+        $stmt->execute([$companyId, $branchId, $q]);
+        $roll = $stmt->fetch();
+
+        $like = '%' . addcslashes($q, '%_\\') . '%';
+        $sql = self::variantSelect() . "
+            WHERE v.company_id = ? AND v.is_active = 1 AND p.is_active = 1 AND " .
+            ($roll ? 'v.id = ?' : '(v.sku = ? OR v.barcode = ? OR p.name LIKE ? OR v.color_name LIKE ? OR v.pattern LIKE ? OR p.code LIKE ? OR v.sku LIKE ?)') . "
+            ORDER BY p.name, v.color_name LIMIT 20";
+        $params = [$branchId, $branchId, $branchId, $companyId];
+        $params = array_merge($params, $roll ? [$roll['variant_id']] : [$q, $q, $like, $like, $like, $like, $like]);
+        $stmt = db()->prepare($sql);
+        $stmt->execute($params);
+        $rows = array_map([self::class, 'presentVariant'], $stmt->fetchAll());
+        if ($roll && $rows) {
+            $rows[0]['scanned_roll_id'] = (int) $roll['id'];
+        }
+        return $rows;
+    }
+
+    /** Detail varian untuk POS: data produk, varian lain (warna), dan roll yang tersedia di lokasi ini. */
+    public static function variantDetail(int $companyId, int $branchId, int $variantId): ?array
+    {
+        $stmt = db()->prepare(self::variantSelect() . ' WHERE v.company_id = ? AND v.id = ? AND v.is_active = 1');
+        $stmt->execute([$branchId, $branchId, $branchId, $companyId, $variantId]);
+        $row = $stmt->fetch();
+        if (!$row) {
+            return null;
+        }
+        $variant = self::presentVariant($row);
+
+        $stmt = db()->prepare(self::variantSelect() . ' WHERE v.company_id = ? AND v.product_id = ? AND v.is_active = 1 ORDER BY v.color_name');
+        $stmt->execute([$branchId, $branchId, $branchId, $companyId, $row['product_id']]);
+        $variant['siblings'] = array_map([self::class, 'presentVariant'], $stmt->fetchAll());
+
+        $variant['rolls'] = [];
+        if ($variant['sell_mode'] === 'length') {
+            $stmt = db()->prepare("SELECT id, roll_code, batch, initial_length, remaining_length, received_at FROM rolls
+                WHERE company_id = ? AND branch_id = ? AND variant_id = ? AND remaining_length > 0 AND status IN ('available', 'partial')
+                ORDER BY received_at, id");
+            $stmt->execute([$companyId, $branchId, $variantId]);
+            foreach ($stmt->fetchAll() as $r) {
+                $variant['rolls'][] = [
+                    'id' => (int) $r['id'],
+                    'code' => $r['roll_code'],
+                    'batch' => $r['batch'],
+                    'initial' => $r['initial_length'],
+                    'remaining' => $r['remaining_length'],
+                ];
+            }
+        }
+        return $variant;
+    }
+
+    private static function variantSelect(): string
+    {
+        return "SELECT v.id, v.product_id, v.sku, v.barcode, v.color_name, v.color_hex, v.pattern, v.price,
+                p.name AS product_name, p.code AS product_code, p.material, p.width_cm, p.sell_mode, p.base_uom,
+                (SELECT COALESCE(SUM(r.remaining_length), 0) FROM rolls r WHERE r.variant_id = v.id AND r.branch_id = ? AND r.status IN ('available', 'partial')) AS roll_stock,
+                (SELECT COUNT(*) FROM rolls r WHERE r.variant_id = v.id AND r.branch_id = ? AND r.remaining_length > 0 AND r.status IN ('available', 'partial')) AS roll_count,
+                (SELECT COALESCE(b.qty, 0) FROM inventory_balances b WHERE b.variant_id = v.id AND b.branch_id = ?) AS unit_stock
+            FROM product_variants v JOIN products p ON p.id = v.product_id";
+    }
+
+    private static function presentVariant(array $r): array
+    {
+        $isLength = $r['sell_mode'] === 'length';
+        return [
+            'id' => (int) $r['id'],
+            'product_id' => (int) $r['product_id'],
+            'sku' => $r['sku'],
+            'barcode' => $r['barcode'],
+            'name' => $r['product_name'],
+            'color' => $r['color_name'],
+            'color_hex' => $r['color_hex'],
+            'pattern' => $r['pattern'],
+            'material' => $r['material'],
+            'width_cm' => $r['width_cm'] !== null ? (float) $r['width_cm'] : null,
+            'sell_mode' => $r['sell_mode'],
+            'base_uom' => $r['base_uom'],
+            'price' => $r['price'],
+            'stock' => $isLength ? $r['roll_stock'] : (string) ($r['unit_stock'] ?? '0'),
+            'roll_count' => (int) $r['roll_count'],
+            'label' => trim($r['product_name'] . ' ' . ($r['color_name'] ?? '') . ($r['pattern'] ? ' ' . $r['pattern'] : '')),
+        ];
+    }
+
+    // ------------------------------------------------------------------ Shift kasir
+
+    public static function openShift(array $user, int $branchId): ?array
+    {
+        $stmt = db()->prepare("SELECT * FROM cashier_shifts WHERE company_id = ? AND branch_id = ? AND user_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1");
+        $stmt->execute([$user['company_id'], $branchId, $user['id']]);
+        return $stmt->fetch() ?: null;
+    }
+
+    /** Ringkasan shift: jumlah transaksi, total penjualan, kas yang diharapkan, dan per metode bayar. */
+    public static function shiftSummary(array $shift): array
+    {
+        $stmt = db()->prepare("SELECT COUNT(*) AS trx, COALESCE(SUM(total), 0) AS sales, COALESCE(SUM(change_amount), 0) AS change_total
+            FROM sales WHERE shift_id = ? AND status = 'completed'");
+        $stmt->execute([$shift['id']]);
+        $sum = $stmt->fetch();
+        $stmt = db()->prepare("SELECT p.method, SUM(p.amount) AS amount FROM payments p JOIN sales s ON s.id = p.sale_id
+            WHERE s.shift_id = ? AND s.status = 'completed' GROUP BY p.method");
+        $stmt->execute([$shift['id']]);
+        $byMethod = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $byMethod[$row['method']] = $row['amount'];
+        }
+        $cashIn = bcsub($byMethod['cash'] ?? '0', $sum['change_total'], 2);
+        return [
+            'trx' => (int) $sum['trx'],
+            'sales' => $sum['sales'],
+            'by_method' => $byMethod,
+            'cash_in' => $cashIn,
+            'expected_cash' => bcadd($shift['opening_cash'], $cashIn, 2),
+        ];
+    }
+
+    // ------------------------------------------------------------------ Nomor dokumen
+
+    /** Nomor berikutnya secara atomik, misalnya INV/BDG-01/2611/0001. */
+    public static function nextNumber(int $companyId, string $docType, string $branchCode): string
+    {
+        $period = date('ym');
+        $scope = $branchCode . '/' . $period;
+        db()->prepare('INSERT INTO document_sequences (company_id, doc_type, scope_key, last_no) VALUES (?, ?, ?, LAST_INSERT_ID(1))
+            ON DUPLICATE KEY UPDATE last_no = LAST_INSERT_ID(last_no + 1)')->execute([$companyId, $docType, $scope]);
+        $no = (int) db()->lastInsertId();
+        return sprintf('%s/%s/%s/%04d', $docType, $branchCode, $period, $no);
+    }
+
+    // ------------------------------------------------------------------ Checkout
+
+    /**
+     * Simpan penjualan. Harga diambil dari server, stok roll dikunci (FOR UPDATE) dan divalidasi,
+     * dan semua perubahan (penjualan, ledger, sisa roll, pembayaran) terjadi dalam satu transaksi.
+     * @return array{sale_id:int, sale_no:string, total:string, change:string, duplicate:bool}
+     * @throws PosError bila data tidak valid atau stok tidak cukup
+     */
+    public static function checkout(array $user, array $branch, array $shift, array $input): array
+    {
+        $companyId = (int) $user['company_id'];
+        $branchId = (int) $branch['id'];
+
+        $key = (string) ($input['idempotency_key'] ?? '');
+        if (!preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/D', $key)) {
+            throw new PosError('Permintaan tidak valid. Muat ulang halaman POS.');
+        }
+        if ($existing = self::findByKey($companyId, $key)) {
+            return $existing + ['duplicate' => true];
+        }
+
+        $linesIn = $input['lines'] ?? null;
+        if (!is_array($linesIn) || !$linesIn || count($linesIn) > 100) {
+            throw new PosError('Keranjang masih kosong.');
+        }
+        $customer = mb_substr(trim((string) ($input['customer_name'] ?? '')), 0, 120);
+
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            // ---- Susun baris dan kebutuhan stok.
+            $lines = [];
+            $rollNeed = [];   // roll_id => total meter yang diambil
+            $unitNeed = [];   // variant_id => total pcs
+            foreach (array_values($linesIn) as $i => $in) {
+                $n = $i + 1;
+                $variant = self::lockVariant($companyId, (int) ($in['variant_id'] ?? 0));
+                if (!$variant) {
+                    throw new PosError("Baris $n: barang tidak ditemukan atau nonaktif.");
+                }
+                $uom = (string) ($in['uom'] ?? '');
+                if ($variant['sell_mode'] === 'length') {
+                    if (!in_array($uom, ['m', 'yd'], true)) {
+                        throw new PosError("Baris $n: satuan harus meter atau yard.");
+                    }
+                    $qty = Num::parse($in['qty'] ?? null, $uom === 'yd' ? 2 : 3);
+                    if ($qty === null || Num::isZero($qty)) {
+                        throw new PosError("Baris $n: panjang tidak valid.");
+                    }
+                    $base = $uom === 'yd' ? Num::round(bcmul($qty, Num::METERS_PER_YARD, 6), 3) : $qty;
+                    $allocs = self::normalizeAllocations($in['rolls'] ?? [], $n);
+                    $allocSum = array_reduce($allocs, fn ($c, $a) => bcadd($c, $a, 3), '0');
+                    if (bccomp($allocSum, $base, 3) !== 0) {
+                        throw new PosError("Baris $n: alokasi roll ({$allocSum} m) tidak sama dengan panjang jual ({$base} m).");
+                    }
+                    foreach ($allocs as $rollId => $len) {
+                        $rollNeed[$rollId] = bcadd($rollNeed[$rollId] ?? '0', $len, 3);
+                    }
+                } else {
+                    if ($uom !== 'pcs') {
+                        throw new PosError("Baris $n: satuan harus pcs.");
+                    }
+                    $qty = Num::parse($in['qty'] ?? null, 0);
+                    if ($qty === null || Num::isZero($qty)) {
+                        throw new PosError("Baris $n: jumlah harus bilangan bulat lebih dari 0.");
+                    }
+                    $base = $qty;
+                    $allocs = [];
+                    $unitNeed[(int) $variant['id']] = bcadd($unitNeed[(int) $variant['id']] ?? '0', $qty, 3);
+                }
+                $lines[] = [
+                    'variant' => $variant,
+                    'uom' => $uom,
+                    'qty' => $qty,
+                    'base' => $base,
+                    'allocs' => $allocs,
+                    'price' => $variant['price'],
+                    'total' => Num::round(bcmul($variant['price'], $base, 6), 0),
+                ];
+            }
+
+            // ---- Kunci dan validasi roll (urut ID agar tidak deadlock).
+            ksort($rollNeed);
+            $rolls = [];
+            foreach ($rollNeed as $rollId => $need) {
+                $stmt = $pdo->prepare('SELECT id, variant_id, roll_code, remaining_length, initial_length, status FROM rolls
+                    WHERE id = ? AND company_id = ? AND branch_id = ? FOR UPDATE');
+                $stmt->execute([$rollId, $companyId, $branchId]);
+                $roll = $stmt->fetch();
+                if (!$roll || !in_array($roll['status'], ['available', 'partial'], true)) {
+                    throw new PosError('Roll tidak tersedia di lokasi ini.');
+                }
+                if (bccomp($need, $roll['remaining_length'], 3) > 0) {
+                    throw new PosError("Sisa roll {$roll['roll_code']} hanya " . Num::length($roll['remaining_length']) . ' m, diminta ' . Num::length($need) . ' m.');
+                }
+                $rolls[$rollId] = $roll;
+            }
+            foreach ($lines as $i => $line) {
+                foreach (array_keys($line['allocs']) as $rollId) {
+                    if ((int) $rolls[$rollId]['variant_id'] !== (int) $line['variant']['id']) {
+                        throw new PosError('Baris ' . ($i + 1) . ": roll {$rolls[$rollId]['roll_code']} bukan untuk barang ini.");
+                    }
+                }
+            }
+            // ---- Kunci dan validasi stok satuan.
+            ksort($unitNeed);
+            foreach ($unitNeed as $variantId => $need) {
+                $stmt = $pdo->prepare('SELECT qty FROM inventory_balances WHERE branch_id = ? AND variant_id = ? FOR UPDATE');
+                $stmt->execute([$branchId, $variantId]);
+                $have = (string) ($stmt->fetchColumn() ?: '0');
+                if (bccomp($need, $have, 3) > 0) {
+                    throw new PosError('Stok tidak cukup: tersedia ' . Num::format($have) . ' pcs, diminta ' . Num::format($need) . ' pcs.');
+                }
+            }
+
+            // ---- Total, diskon, dan pembayaran.
+            $subtotal = array_reduce($lines, fn ($c, $l) => bcadd($c, $l['total'], 2), '0');
+            $discount = Num::parse((string) ($input['discount'] ?? '0'), 2) ?? throw new PosError('Diskon tidak valid.');
+            $limitPct = self::discountLimit($user);
+            $maxDiscount = Num::round(bcdiv(bcmul($subtotal, (string) $limitPct, 4), '100', 4), 0);
+            if (bccomp($discount, $maxDiscount, 2) > 0) {
+                throw new PosError("Diskon melebihi batas peran Anda ($limitPct% = Rp " . Num::format($maxDiscount) . ').');
+            }
+            $total = bcsub($subtotal, $discount, 2);
+
+            $paymentsIn = $input['payments'] ?? null;
+            if (!is_array($paymentsIn) || !$paymentsIn || count($paymentsIn) > 10) {
+                throw new PosError('Tambahkan metode pembayaran.');
+            }
+            $payments = [];
+            $paid = '0';
+            $cash = '0';
+            foreach ($paymentsIn as $p) {
+                $method = (string) ($p['method'] ?? '');
+                $amount = Num::parse((string) ($p['amount'] ?? ''), 2);
+                if (!isset(self::PAYMENT_METHODS[$method]) || $amount === null || Num::isZero($amount)) {
+                    throw new PosError('Pembayaran tidak valid.');
+                }
+                $payments[] = ['method' => $method, 'amount' => $amount, 'reference' => mb_substr(trim((string) ($p['reference'] ?? '')), 0, 60) ?: null];
+                $paid = bcadd($paid, $amount, 2);
+                if ($method === 'cash') {
+                    $cash = bcadd($cash, $amount, 2);
+                }
+            }
+            if (bccomp($paid, $total, 2) < 0) {
+                throw new PosError('Pembayaran kurang Rp ' . Num::format(bcsub($total, $paid, 2)) . '.');
+            }
+            $change = bcsub($paid, $total, 2);
+            // Kembalian hanya dari uang tunai; pembayaran non-tunai tidak boleh melebihi total.
+            if (bccomp($change, $cash, 2) > 0) {
+                throw new PosError('Pembayaran non-tunai melebihi total belanja.');
+            }
+
+            // ---- Simpan penjualan.
+            $now = now();
+            $saleNo = self::nextNumber($companyId, 'INV', $branch['code']);
+            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, sale_no, idempotency_key, customer_name, subtotal, discount_total,
+                    total, paid_total, change_amount, status, cashier_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
+                ->execute([$companyId, $branchId, $shift['id'], $saleNo, $key, $customer ?: null, $subtotal, $discount,
+                    $total, $paid, $change, $user['id'], $now]);
+            $saleId = (int) $pdo->lastInsertId();
+
+            $insLine = $pdo->prepare('INSERT INTO sale_lines (sale_id, variant_id, sku, description, uom, qty, base_qty, unit_price, line_total)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $insAlloc = $pdo->prepare('INSERT INTO sale_line_rolls (sale_line_id, roll_id, length) VALUES (?, ?, ?)');
+            $insMove = $pdo->prepare('INSERT INTO inventory_movements (company_id, branch_id, variant_id, roll_id, type, qty, uom, ref_type, ref_id, created_by, created_at)
+                VALUES (?, ?, ?, ?, \'sales_issue\', ?, ?, \'sale\', ?, ?, ?)');
+            foreach ($lines as $line) {
+                $v = $line['variant'];
+                $desc = trim($v['product_name'] . ' ' . ($v['color_name'] ?? '') . ($v['pattern'] ? ' ' . $v['pattern'] : ''));
+                $insLine->execute([$saleId, $v['id'], $v['sku'], $desc, $line['uom'], $line['qty'], $line['base'], $line['price'], $line['total']]);
+                $lineId = (int) $pdo->lastInsertId();
+                foreach ($line['allocs'] as $rollId => $len) {
+                    $insAlloc->execute([$lineId, $rollId, $len]);
+                    $insMove->execute([$companyId, $branchId, $v['id'], $rollId, '-' . $len, 'm', $saleId, $user['id'], $now]);
+                }
+                if ($v['sell_mode'] !== 'length') {
+                    $insMove->execute([$companyId, $branchId, $v['id'], null, '-' . $line['base'], 'pcs', $saleId, $user['id'], $now]);
+                }
+            }
+            // ---- Kurangi sisa roll dan stok satuan.
+            foreach ($rollNeed as $rollId => $need) {
+                $left = bcsub($rolls[$rollId]['remaining_length'], $need, 3);
+                $status = Num::isZero($left) ? 'empty' : (bccomp($left, $rolls[$rollId]['initial_length'], 3) < 0 ? 'partial' : 'available');
+                $pdo->prepare('UPDATE rolls SET remaining_length = ?, status = ?, updated_at = ? WHERE id = ?')->execute([$left, $status, $now, $rollId]);
+            }
+            foreach ($unitNeed as $variantId => $need) {
+                $pdo->prepare('UPDATE inventory_balances SET qty = qty - ?, updated_at = ? WHERE branch_id = ? AND variant_id = ?')
+                    ->execute([$need, $now, $branchId, $variantId]);
+            }
+            $insPay = $pdo->prepare('INSERT INTO payments (sale_id, method, amount, reference, created_at) VALUES (?, ?, ?, ?, ?)');
+            foreach ($payments as $p) {
+                $insPay->execute([$saleId, $p['method'], $p['amount'], $p['reference'], $now]);
+            }
+            $pdo->commit();
+            return ['sale_id' => $saleId, 'sale_no' => $saleNo, 'total' => $total, 'change' => $change, 'duplicate' => false];
+        } catch (PDOException $ex) {
+            $pdo->rollBack();
+            // Permintaan yang sama terkirim dua kali bersamaan: kembalikan penjualan yang sudah tersimpan.
+            if ($ex->getCode() === '23000' && ($existing = self::findByKey($companyId, $key))) {
+                return $existing + ['duplicate' => true];
+            }
+            throw $ex;
+        } catch (Throwable $ex) {
+            $pdo->rollBack();
+            throw $ex;
+        }
+    }
+
+    /** @return array<int,string> roll_id => meter */
+    private static function normalizeAllocations(mixed $rolls, int $n): array
+    {
+        if (!is_array($rolls) || !$rolls || count($rolls) > 20) {
+            throw new PosError("Baris $n: pilih roll sumber.");
+        }
+        $out = [];
+        foreach ($rolls as $a) {
+            $id = (int) ($a['roll_id'] ?? 0);
+            $len = Num::parse((string) ($a['length'] ?? ''), 3);
+            if ($id <= 0 || $len === null || Num::isZero($len)) {
+                throw new PosError("Baris $n: alokasi roll tidak valid.");
+            }
+            $out[$id] = bcadd($out[$id] ?? '0', $len, 3);
+        }
+        return $out;
+    }
+
+    private static function lockVariant(int $companyId, int $variantId): array|false
+    {
+        $stmt = db()->prepare('SELECT v.id, v.sku, v.color_name, v.pattern, v.price, p.name AS product_name, p.sell_mode
+            FROM product_variants v JOIN products p ON p.id = v.product_id
+            WHERE v.id = ? AND v.company_id = ? AND v.is_active = 1 AND p.is_active = 1');
+        $stmt->execute([$variantId, $companyId]);
+        return $stmt->fetch();
+    }
+
+    private static function findByKey(int $companyId, string $key): ?array
+    {
+        $stmt = db()->prepare('SELECT id, sale_no, total, change_amount FROM sales WHERE company_id = ? AND idempotency_key = ?');
+        $stmt->execute([$companyId, $key]);
+        $s = $stmt->fetch();
+        return $s ? ['sale_id' => (int) $s['id'], 'sale_no' => $s['sale_no'], 'total' => $s['total'], 'change' => $s['change_amount']] : null;
+    }
+
+    // ------------------------------------------------------------------ Riwayat
+
+    public static function findSale(int $companyId, int $saleId, ?array $branchIds): ?array
+    {
+        $stmt = db()->prepare('SELECT s.*, b.name AS branch_name, b.code AS branch_code, b.address AS branch_address, b.phone AS branch_phone,
+                c.name AS company_name, u.name AS cashier_name
+            FROM sales s JOIN branches b ON b.id = s.branch_id JOIN companies c ON c.id = s.company_id JOIN users u ON u.id = s.cashier_id
+            WHERE s.id = ? AND s.company_id = ?');
+        $stmt->execute([$saleId, $companyId]);
+        $sale = $stmt->fetch();
+        if (!$sale || ($branchIds !== null && !in_array((int) $sale['branch_id'], $branchIds, true))) {
+            return null;
+        }
+        $stmt = db()->prepare('SELECT * FROM sale_lines WHERE sale_id = ? ORDER BY id');
+        $stmt->execute([$saleId]);
+        $sale['lines'] = $stmt->fetchAll();
+        $stmt = db()->prepare('SELECT a.sale_line_id, a.length, r.roll_code FROM sale_line_rolls a JOIN rolls r ON r.id = a.roll_id
+            JOIN sale_lines l ON l.id = a.sale_line_id WHERE l.sale_id = ? ORDER BY r.roll_code');
+        $stmt->execute([$saleId]);
+        foreach ($stmt->fetchAll() as $a) {
+            foreach ($sale['lines'] as &$line) {
+                if ((int) $line['id'] === (int) $a['sale_line_id']) {
+                    $line['rolls'][] = $a;
+                }
+            }
+            unset($line);
+        }
+        $stmt = db()->prepare('SELECT * FROM payments WHERE sale_id = ? ORDER BY id');
+        $stmt->execute([$saleId]);
+        $sale['payments'] = $stmt->fetchAll();
+        return $sale;
+    }
+}
+
+final class PosError extends RuntimeException
+{
+}

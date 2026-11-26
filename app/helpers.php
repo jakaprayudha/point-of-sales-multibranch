@@ -91,7 +91,8 @@ function csrf_field(): string
 
 function csrf_valid(): bool
 {
-    $token = $_POST['csrf'] ?? '';
+    // Form biasa mengirim field "csrf"; permintaan JSON (fetch) mengirim header X-CSRF-Token.
+    $token = $_POST['csrf'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
     return is_string($token) && isset($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $token);
 }
 
@@ -132,4 +133,20 @@ function db(): PDO
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         PDO::ATTR_EMULATE_PREPARES => false,
     ]);
+}
+
+/** Kirim respons JSON lalu berhenti. */
+function json_response(array $data, int $status = 200): never
+{
+    http_response_code($status);
+    header('Content-Type: application/json; charset=UTF-8');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+/** Body JSON dari permintaan fetch, atau array kosong. */
+function json_input(): array
+{
+    $data = json_decode((string) file_get_contents('php://input'), true);
+    return is_array($data) ? $data : [];
 }

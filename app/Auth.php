@@ -339,6 +339,7 @@ final class Audit
         'company.branch_deactivated' => 'Cabang dinonaktifkan',
         'company.branch_admin_created' => 'Admin Cabang dibuat',
         'company.warehouse_admin_created' => 'Admin Gudang dibuat',
+        'company.demo_data_seeded' => 'Data demo dibuat',
         'company.user_activated' => 'Akun diaktifkan',
         'company.user_deactivated' => 'Akun dinonaktifkan',
         'company.password_reset_sent' => 'Link reset dikirim',
