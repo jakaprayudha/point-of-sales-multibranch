@@ -596,7 +596,9 @@
         }
         if (!keepInputs) {
             $('pay-rows').innerHTML = (t.dp ? '<li class="pay-dp"><span>Uang muka</span><b>' + money(t.dp) + '</b><span></span></li>' : '') + state.payments.map(function (p) {
-                return '<li><span>' + esc(methods[p.method]) + '</span><input inputmode="numeric" data-method="' + p.method + '" value="' + p.amount + '" aria-label="Nominal ' + esc(methods[p.method]) + '">' +
+                var qrBtn = p.method === 'qris' && qrisMode && navigator.onLine
+                    ? (p.intent && p.intent.status === 'paid' ? '<span class="badge ok">Lunas</span>' : '<button type="button" class="btn btn-ghost btn-sm qr-btn" data-qris aria-label="Tampilkan QR">QR</button>') : '';
+                return '<li><span>' + esc(methods[p.method]) + qrBtn + '</span><input inputmode="numeric" data-method="' + p.method + '" value="' + p.amount + '" aria-label="Nominal ' + esc(methods[p.method]) + '"' + (p.intent ? ' readonly' : '') + '>' +
                     '<button type="button" class="icon-btn sm" data-unpay="' + p.method + '" aria-label="Hapus pembayaran ' + esc(methods[p.method]) + '">×</button></li>';
             }).join('');
         }
@@ -624,6 +626,8 @@
         else if (!state.payments.length && t.paid < t.total) problem = ' ';
         else if (t.change < 0) problem = ' ';
         else if (t.change > t.cash) problem = 'Pembayaran non-tunai melebihi total belanja.';
+        else if (qrisMode && navigator.onLine && state.payments.some(function (p) { return p.method === 'qris' && p.amount > 0 && !(p.intent && p.intent.status === 'paid'); }))
+            problem = 'Tampilkan QR dan tunggu pelanggan membayar QRIS.';
         else if (t.credit > 0 && state.customer && t.credit > state.customer.credit_available) problem = 'Tempo melebihi sisa limit kredit ' + money(state.customer.credit_available) + '.';
         $('pay-btn').disabled = problem !== '';
         showError(problem.trim());
@@ -634,12 +638,87 @@
         el.hidden = !msg;
     }
 
+    // ------------------------------------------------------------ QRIS dinamis
+    var qrisMode = root.dataset.qris || '', qrisTimer = null;
+    function qrisPayment() { return state.payments.filter(function (p) { return p.method === 'qris'; })[0]; }
+    function showQris(intent) {
+        $('qris-amount').textContent = money(intent.amount);
+        $('qris-code').innerHTML = window.JoinnerQR ? JoinnerQR.svg(intent.qr, { ecc: 'M', scale: 5, label: 'QRIS ' + money(intent.amount) }) : '<p>' + esc(intent.qr) + '</p>';
+        $('qris-ref').textContent = 'Ref ' + intent.ref + ' · berlaku sampai ' + new Date(intent.expires_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+        $('qris-sim').hidden = intent.provider !== 'fake';
+        $('qris').hidden = false;
+        updateQrisStatus(intent);
+        clearInterval(qrisTimer);
+        qrisTimer = setInterval(function () {
+            api('/app/sales/pos/qris/' + intent.id).then(function (d) { if (d.intent) updateQrisStatus(d.intent); }).catch(function () {});
+        }, 2000);
+    }
+    function updateQrisStatus(intent) {
+        var p = qrisPayment();
+        if (p && p.intent && p.intent.id === intent.id) p.intent = intent;
+        var st = $('qris-status');
+        st.className = 'qris-status ' + intent.status;
+        st.textContent = { pending: 'Menunggu pembayaran…', paid: 'Pembayaran diterima', expired: 'QR kedaluwarsa. Tutup dan buat QR baru.', failed: 'Pembayaran gagal.' }[intent.status] || intent.status;
+        if (intent.status !== 'pending') {
+            clearInterval(qrisTimer);
+            if (intent.status !== 'paid' && p) delete p.intent;
+            renderPay();
+            if (intent.status === 'paid') setTimeout(function () { $('qris').hidden = true; $('pay-btn').focus(); }, 900);
+        }
+    }
+    $('pay-rows').addEventListener('click', function (ev) {
+        if (!ev.target.closest('[data-qris]')) return;
+        var p = qrisPayment();
+        if (!p || p.amount <= 0) return;
+        if (p.intent && p.intent.status === 'pending' && p.intent.amount === p.amount) { showQris(p.intent); return; }
+        api('/app/sales/pos/qris', { amount: String(p.amount) }).then(function (d) {
+            if (d.error) { showError(d.error); return; }
+            p.intent = d.intent;
+            renderPay();
+            showQris(d.intent);
+        }).catch(function () { showError('Koneksi terputus. QRIS dinamis butuh internet.'); });
+    });
+    // Nominal berubah setelah QR dibuat: tagihan lama tidak dipakai.
+    $('pay-rows').addEventListener('input', function (ev) {
+        var p = qrisPayment();
+        if (p && p.intent && ev.target.dataset.method === 'qris' && p.intent.amount !== p.amount && p.intent.status !== 'paid') delete p.intent;
+    });
+    $('qris-close').addEventListener('click', function () { $('qris').hidden = true; clearInterval(qrisTimer); });
+    $('qris-sim').addEventListener('click', function () {
+        var p = qrisPayment();
+        if (p && p.intent) api('/app/sales/pos/qris/' + p.intent.id + '/simulate', {}).then(function (d) { if (d.intent) updateQrisStatus(d.intent); });
+    });
+
+    // ------------------------------------------------------------ Struk sementara (offline)
+    var lastOffline = null;
+    $('done-print').addEventListener('click', function (ev) {
+        if (!this.dataset.offline || !lastOffline) return;
+        ev.preventDefault();
+        var o = lastOffline, t = o.t, w = window.open('', '_blank', 'width=420,height=640');
+        if (!w) return;
+        var row = function (l, r) { return '<div class="row"><span>' + esc(l) + '</span><span>' + esc(r) + '</span></div>'; };
+        var num = function (n) { return Number(n).toLocaleString('id-ID'); };
+        var html = '<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Struk sementara ' + esc(o.no) + '</title><style>' +
+            '@page{size:80mm auto;margin:0}body{margin:0;font:12px/1.45 "Courier New",monospace}.paper{width:76mm;padding:4mm}' +
+            '.c{text-align:center}hr{border:0;border-top:1px dashed #000;margin:6px 0}.row{display:flex;justify-content:space-between;gap:8px}.b{font-weight:700;font-size:14px}</style></head><body><div class="paper">' +
+            '<p class="c"><b>' + esc(root.dataset.branchCode) + '</b><br>STRUK SEMENTARA (OFFLINE)</p><hr>' +
+            row(o.no, '') + row(o.at.toLocaleString('id-ID'), '') + (o.customer ? row('Pelanggan: ' + o.customer, '') : '') + '<hr>' +
+            o.cart.map(function (l) { return '<div>' + esc(l.label) + '</div>' + row('  ' + l.text, num(l.total)); }).join('') + '<hr>' +
+            row('Subtotal', num(t.subtotal)) + (t.discount ? row('Diskon', '-' + num(t.discount)) : '') +
+            '<div class="row b"><span>TOTAL</span><span>' + num(t.total) + '</span></div>' +
+            o.payments.map(function (p) { return row(methods[p.method] || p.method, num(p.amount)); }).join('') + row('Kembali', num(Math.max(0, t.change))) +
+            '<hr><p class="c">Nomor struk resmi dibuat saat koneksi pulih.</p></div><script>window.print()<\/script></body></html>';
+        w.document.write(html);
+        w.document.close();
+    });
+
     // ------------------------------------------------------------ Bayar
     /** Kebijakan offline: tempo, voucher, pelanggan terdaftar, dan pesanan perlu validasi server. */
     function offlineProblem(t) {
         if (order) return 'Pesanan tidak dapat diselesaikan saat offline.';
         if (t.credit > 0) return 'Pembayaran tempo tidak tersedia saat offline.';
         if (state.voucher) return 'Voucher tidak dapat dipakai saat offline. Hapus voucher atau tunggu koneksi.';
+        if (state.payments.some(function (p) { return p.intent; })) return 'QRIS dinamis butuh koneksi. Pakai QRIS statis atau metode lain.';
         return '';
     }
     function pay() {
@@ -662,7 +741,7 @@
                 };
             }),
             payments: state.payments.filter(function (p) { return p.amount > 0; }).map(function (p) {
-                return { method: p.method, amount: String(p.amount) };
+                return p.intent ? { method: p.method, amount: String(p.amount), intent_id: p.intent.id } : { method: p.method, amount: String(p.amount) };
             })
         };
         var offlineBlock = offlineProblem(t);
@@ -676,7 +755,11 @@
                 $('done-offline').hidden = false;
                 $('done-total').textContent = money(t.total);
                 $('done-change').textContent = money(Math.max(0, t.change));
-                $('done-print').hidden = true;
+                // Struk sementara dari data perangkat; struk resmi tersedia setelah sinkron.
+                lastOffline = { no: no, at: new Date(), cart: state.cart.slice(), t: t, payments: state.payments.slice(), customer: payload.customer_name };
+                $('done-print').hidden = false;
+                $('done-print').dataset.offline = '1';
+                $('done-print').removeAttribute('href');
                 $('done').hidden = false;
                 $('done-new').focus();
             }).catch(function () { showError('Koneksi terputus dan perangkat ini tidak dapat menyimpan transaksi offline. Coba lagi saat online.'); });
@@ -691,6 +774,7 @@
             $('done-title').textContent = 'Transaksi berhasil';
             $('done-offline').hidden = true;
             $('done-print').hidden = false;
+            delete $('done-print').dataset.offline;
             refreshPackSoon();
             $('done-no').textContent = data.sale_no;
             $('done-total').textContent = money(toRupiah(data.total));

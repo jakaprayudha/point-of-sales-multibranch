@@ -1,0 +1,60 @@
+== DAFTAR ==
+1. daftar pengguna                                200 4 pengguna
+2. tab peran (peran bawaan)                       200 ho_admin,branch_admin,warehouse_admin,cashier,sales,auditor
+3. filter peran Admin Cabang                      200 2 pengguna
+== BUAT PENGGUNA ==
+4. kasir tanpa lokasi                             422 Peran Kasir hanya bekerja di lokasi yang ditugaskan. Pilih minimal satu lokasi.|
+5. username sudah dipakai                         422 Username sudah dipakai.|
+6. lokasi perusahaan lain (id 999)                422 Lokasi tidak valid.|
+7. kasir Siti di BDG                              303
+   tersimpan                                      cashier / lokasi 2 / audit 1
+8. auditor (seluruh perusahaan)                   303 lokasi tersimpan: 0
+== KASIR (POS manage, tanpa void/retur) ==
+9. menu admin users                               403
+10. buka shift                                    303 shift: 1
+11. diskon 6% (batas kasir 5%)                    Diskon melebihi batas peran Anda (5% = Rp 1.500).
+12. diskon 5%                                     INV/BDG-01/YYMM/0001
+13. kasir coba void                               Anda tidak memiliki izin untuk void transaksi. Minta Admin Cabang atau kepala cabang. | status completed
+    tombol void tampil                            0
+14. form retur / pesanan baru                     403 / 403
+15. riwayat & daftar retur (lihat)                200 / 200
+16. katalog (lihat) / produk baru                 200 / 403
+17. pindah ke cabang JKT                          == AUDITOR (hanya lihat) ==
+18. riwayat / katalog / users / settings          200 / 200 / 200 / 200
+19. POS di cabang BDG                             403
+20. checkout langsung (JSON)                      Fitur ini hanya dapat dipakai di cabang yang dipilih.
+21. void                                          status completed
+22. buka/tutup shift                              403
+23. buat pengguna                                 403 / 0
+24. ubah pengaturan                               nama: PT Kain Nusantara
+25. ubah produk                                   200 / Katun Premium
+== PERAN KUSTOM ==
+26. peran tanpa menu                              422 Pilih minimal satu menu.
+27. sisipkan platform.* lewat form                422 Pilih minimal satu menu.
+28. Kepala Cabang (sales.*, diskon 25)            303
+    permission tersimpan                          finance.cash.manage,overview.cabang.view,products.catalog.view,sales.*
+29. nama peran ganda                              422 Nama peran sudah dipakai.|
+30. dedi → Kepala Cabang (sesi berakhir)        dashboard dedi: 303
+31. batas diskon di POS dedi                      32. ubah batas kasir 5 → 7 (tanpa relogin)      303 data-discount-limit="7"
+33. hapus peran yang dipakai                      Peran masih dipakai pengguna. Pindahkan pengguna ke peran lain terlebih dahulu.
+34. hapus setelah tidak dipakai                   sisa: 0 / audit 1
+35. HO Admin terkunci                             HO Admin / company / 11
+== PENGAMAN AKUN ==
+36. HO ubah peran sendiri                         peran: ho_admin / HO masih login: 200
+37. HO nonaktifkan diri                           Anda tidak dapat menonaktifkan akun sendiri.
+38. email sudah dipakai                           422 Email sudah dipakai akun lain.|
+39. nonaktifkan Siti                              sesi siti: 303 / login ulang: 303
+40. password sementara (lemah)                    422 Password minimal 10 karakter.|
+41. password sementara                            303 wajib ganti: 1
+42. pengguna perusahaan lain / vendor             404
+43. Admin Cabang buka Users & Roles               403 / POST 403
+== SYSTEM SETTINGS ==
+44. awalan ganda                                  422 Awalan harus berbeda untuk setiap jenis dokumen.|
+45. simpan pengaturan                             303 address=Jl. Asia Afrika 1,default_uom=yd,email=info@kain.test,length_decimals=2,phone=0227654321,prefix_INV=PJ,prefix_RTN=RTR,prefix_SO=PSN,receipt_footer=Barang yang sudah dipotong tidak dapat ditukar,return_days=3,tax_id=01.234.567.8-901.000
+    audit                                         ["company_name", "address", "phone", "email", "tax_id", "receipt_footer", "prefix_INV", "prefix_SO", "prefix_RTN", "default_uom", "length_decimals", "return_days"]
+46. POS: presisi & satuan default                 data-length-decimals="2" yard default: 1
+47. panjang 3 desimal (batas 2)                   Baris 1: panjang tidak valid.
+48. 1,25 m → nomor awalan baru                  PJ/BDG-01/YYMM/0002
+49. struk: nama, NPWP, catatan                    1 NPWP 01.234.567.8-901.000 | 1
+50. retur hari ke-5 (batas 3) cabang              Batas retur 3 hari sudah lewat. Retur di luar kebijakan hanya dapat diproses kantor pusat.
+51. halaman settings (HO)                         200 PJ/CABANG/YYMM/0001

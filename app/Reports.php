@@ -325,9 +325,9 @@ final class Reports
     private static function salesByBranch(array $f): array
     {
         [$w, $p] = self::salesWhere($f);
-        $stmt = db()->prepare("SELECT b.id, b.code, b.name, b.region, COUNT(*) AS trx, SUM(s.subtotal) AS gross,
+        $stmt = db()->prepare("SELECT b.id, MAX(b.code) AS code, MAX(b.name) AS name, MAX(b.region) AS region, COUNT(*) AS trx, SUM(s.subtotal) AS gross,
                 SUM(s.discount_total + s.voucher_amount) AS discount, SUM(s.total) AS net
-            FROM sales s JOIN branches b ON b.id = s.branch_id WHERE $w GROUP BY b.id, b.code, b.name, b.region ORDER BY net DESC");
+            FROM sales s JOIN branches b ON b.id = s.branch_id WHERE $w GROUP BY b.id ORDER BY net DESC");
         $stmt->execute($p);
         $ret = self::returnsBy($f, 'r.branch_id');
         $rows = [];
@@ -354,9 +354,9 @@ final class Reports
     private static function salesByCashier(array $f): array
     {
         [$w, $p] = self::salesWhere($f);
-        $stmt = db()->prepare("SELECT u.id, u.name, GROUP_CONCAT(DISTINCT b.code ORDER BY b.code SEPARATOR ', ') AS branches,
+        $stmt = db()->prepare("SELECT u.id, MAX(u.name) AS name, GROUP_CONCAT(DISTINCT b.code ORDER BY b.code SEPARATOR ', ') AS branches,
                 COUNT(*) AS trx, SUM(s.total) AS net, SUM(s.discount_total) AS discount
-            FROM sales s JOIN users u ON u.id = s.cashier_id JOIN branches b ON b.id = s.branch_id WHERE $w GROUP BY u.id, u.name ORDER BY net DESC");
+            FROM sales s JOIN users u ON u.id = s.cashier_id JOIN branches b ON b.id = s.branch_id WHERE $w GROUP BY u.id ORDER BY net DESC");
         $stmt->execute($p);
         [$in, $ids] = self::in($f['branches']);
         $voids = db()->prepare("SELECT cashier_id, COUNT(*) FROM sales WHERE company_id = ? AND status = 'void' AND created_at >= ? AND created_at < ? AND branch_id IN ($in) GROUP BY cashier_id");
@@ -387,12 +387,13 @@ final class Reports
             $qw = ' AND (v.sku LIKE ? OR pr.name LIKE ? OR v.color_name LIKE ?)';
             $cp = array_merge($cp, [$like, $like, $like]);
         }
-        $stmt = db()->prepare('SELECT v.id, v.sku, pr.name AS product_name, v.color_name, v.pattern, pr.sell_mode, COALESCE(pc.name, \'Tanpa kategori\') AS category,
+        // Dikelompokkan per ID saja (kolom label lewat MAX): jauh lebih cepat daripada mengurutkan banyak kolom teks.
+        $stmt = db()->prepare('SELECT v.id, MAX(v.sku) AS sku, MAX(pr.name) AS product_name, MAX(v.color_name) AS color_name, MAX(v.pattern) AS pattern, MAX(pr.sell_mode) AS sell_mode, COALESCE(MAX(pc.name), \'Tanpa kategori\') AS category,
                 COUNT(DISTINCT s.id) AS trx, SUM(l.base_qty) AS qty, SUM(' . self::LINE_NET . ') AS net,
                 SUM(COALESCE(rt.qty, 0)) AS ret_qty, SUM(COALESCE(rt.amt, 0)) AS ret_amt
             FROM sale_lines l JOIN sales s ON s.id = l.sale_id JOIN product_variants v ON v.id = l.variant_id
             JOIN products pr ON pr.id = v.product_id LEFT JOIN product_categories pc ON pc.id = pr.category_id ' . self::RETURNS_BY_LINE . "
-            WHERE $w" . str_replace('p.', 'pr.', $cw) . "$qw GROUP BY v.id, v.sku, pr.name, v.color_name, v.pattern, pr.sell_mode, pc.name ORDER BY net DESC");
+            WHERE $w" . str_replace('p.', 'pr.', $cw) . "$qw GROUP BY v.id ORDER BY net DESC");
         $stmt->execute(array_merge($p, $cp));
         $rows = [];
         foreach ($stmt->fetchAll() as $r) {
@@ -417,13 +418,13 @@ final class Reports
     {
         [$w, $p] = self::salesWhere($f);
         [$cw, $cp] = self::categoryWhere($f);
-        $stmt = db()->prepare("SELECT COALESCE(pc.name, 'Tanpa kategori') AS category,
+        $stmt = db()->prepare("SELECT COALESCE(MAX(pc.name), 'Tanpa kategori') AS category,
                 SUM(CASE WHEN pr.sell_mode = 'length' THEN l.base_qty - COALESCE(rt.qty, 0) ELSE 0 END) AS meters,
                 SUM(CASE WHEN pr.sell_mode <> 'length' THEN l.base_qty - COALESCE(rt.qty, 0) ELSE 0 END) AS pcs,
                 COUNT(DISTINCT s.id) AS trx, SUM(" . self::LINE_NET . ' - COALESCE(rt.amt, 0)) AS net
             FROM sale_lines l JOIN sales s ON s.id = l.sale_id JOIN product_variants v ON v.id = l.variant_id
             JOIN products pr ON pr.id = v.product_id LEFT JOIN product_categories pc ON pc.id = pr.category_id ' . self::RETURNS_BY_LINE . "
-            WHERE $w" . str_replace('p.', 'pr.', $cw) . ' GROUP BY pc.id, pc.name ORDER BY net DESC');
+            WHERE $w" . str_replace('p.', 'pr.', $cw) . ' GROUP BY pc.id ORDER BY net DESC');
         $stmt->execute(array_merge($p, $cp));
         $rows = array_map(fn ($r) => ['category' => $r['category'], 'trx' => (int) $r['trx'], 'meters' => $r['meters'], 'pcs' => $r['pcs'],
             'net' => number_format((float) $r['net'], 2, '.', '')], $stmt->fetchAll());
@@ -967,10 +968,10 @@ final class Reports
         [$cw, $cp] = self::categoryWhere($f);
         $cw = str_replace('p.', 'pr.', $cw);
         [$key, $label, $group] = match ($tab) {
-            'product' => ['v.id', "v.sku AS sku, pr.name AS product_name, v.color_name, v.pattern, COALESCE(pc.name, 'Tanpa kategori') AS category", 'v.id, v.sku, pr.name, v.color_name, v.pattern, pc.name'],
-            'branch' => ['b.id', 'b.code AS code, b.name AS branch_name, b.region', 'b.id, b.code, b.name, b.region'],
+            'product' => ['v.id', "MAX(v.sku) AS sku, MAX(pr.name) AS product_name, MAX(v.color_name) AS color_name, MAX(v.pattern) AS pattern, COALESCE(MAX(pc.name), 'Tanpa kategori') AS category", 'v.id'],
+            'branch' => ['b.id', 'MAX(b.code) AS code, MAX(b.name) AS branch_name, MAX(b.region) AS region', 'b.id'],
             'day' => ['DATE(s.created_at)', 'DATE(s.created_at) AS d', 'DATE(s.created_at)'],
-            default => ['pc.id', "COALESCE(pc.name, 'Tanpa kategori') AS category", 'pc.id, pc.name'],
+            default => ['pc.id', "COALESCE(MAX(pc.name), 'Tanpa kategori') AS category", 'pc.id'],
         };
         $net = self::LINE_NET;
         $stmt = db()->prepare("SELECT $key AS k, $label,
@@ -1043,7 +1044,8 @@ final class Reports
         $prevNet = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
         $ret = self::returnsBy($f, 'r.branch_id');
         $margin = [];
-        foreach (self::margin('branch', $f)['rows'] as $m) {
+        $marginSpec = self::margin('branch', $f);
+        foreach ($marginSpec['rows'] as $m) {
             $margin[$m['code']] = $m;
         }
         $targets = self::targetsFor($f['company'], $f['from'], $f['to']);
@@ -1097,7 +1099,7 @@ final class Reports
         $totals['growth'] = !empty($totals['prev']) && bccomp($totals['prev'], '0', 2) > 0 ? self::pct(bcsub($totals['net'], $totals['prev'], 2), $totals['prev']) : null;
         $totals['target'] = !empty($totals['target']) && bccomp($totals['target'], '0', 2) > 0 ? $totals['target'] : null;
         $gpAll = array_sum(array_map(fn ($r) => empty($r['_group']) ? (float) $r['gp'] : 0, $rows));
-        $marginRows = self::margin('branch', $f)['totals'];
+        $marginRows = $marginSpec['totals'];
         $totals['margin'] = $marginRows['margin'] ?? null;
         $chartRows = array_values(array_filter($rows, fn ($r) => empty($r['_group'])));
         return self::spec($cols, $rows, ['totals' => $totals,

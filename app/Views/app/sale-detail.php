@@ -5,6 +5,9 @@ $voidBlocker = Sales::voidBlocker($sale);
 $returnBlocker = Sales::returnBlocker($user, $sale);
 $inBranch = $user['branch'] && (int) $user['branch']['id'] === (int) $sale['branch_id'];
 $hasReturnable = array_filter($sale['lines'], fn ($l) => bccomp($l['base_qty'], $l['returned'], 3) > 0);
+$cust = !empty($sale['customer_id']) ? Customers::find((int) $sale['company_id'], (int) $sale['customer_id']) : null;
+$shareUrl = Receipt::publicUrl((int) $sale['id']);
+$waText = "Terima kasih telah berbelanja di {$sale['company_name']} ({$sale['branch_name']}).\nStruk {$sale['sale_no']} · Total Rp " . Num::format($sale['total']) . "\nLihat struk: $shareUrl";
 ?>
 <div class="page-title">
     <span class="ico-tile lg store"><?= icon('receipt') ?></span>
@@ -77,6 +80,26 @@ $hasReturnable = array_filter($sale['lines'], fn ($l) => bccomp($l['base_qty'], 
                 <div><dt>Kembalian</dt><dd>Rp <?= Num::format($sale['change_amount']) ?></dd></div>
             </dl>
         </section>
+
+        <?php if (!$isVoid): ?>
+        <section class="panel">
+            <div class="panel-head"><h2>Kirim struk</h2></div>
+            <p class="muted small">Pelanggan menerima ringkasan dan tautan struk yang dapat dibuka tanpa login.</p>
+            <div class="share-row">
+                <label class="sr-only" for="wa-phone">Nomor WhatsApp</label>
+                <input id="wa-phone" inputmode="tel" placeholder="08…" value="<?= e((string) ($cust['phone'] ?? '')) ?>">
+                <a class="btn btn-ghost btn-sm" id="wa-send" target="_blank" rel="noopener" data-text="<?= e($waText) ?>"
+                   href="https://wa.me/<?= e(Receipt::waNumber((string) ($cust['phone'] ?? ''))) ?>?text=<?= rawurlencode($waText) ?>">WhatsApp</a>
+            </div>
+            <form method="post" action="/app/sales/history/<?= (int) $sale['id'] ?>" class="share-row" novalidate>
+                <?= csrf_field() ?><input type="hidden" name="action" value="email_receipt">
+                <label class="sr-only" for="rc-email">Email pelanggan</label>
+                <input id="rc-email" name="email" type="email" placeholder="email@pelanggan.com" value="<?= e((string) ($cust['email'] ?? '')) ?>" required>
+                <button class="btn btn-ghost btn-sm" type="submit">Email</button>
+            </form>
+            <p class="small"><a href="<?= e($shareUrl) ?>" target="_blank" rel="noopener">Tautan struk publik</a></p>
+        </section>
+        <?php endif; ?>
 
         <?php if (!$isVoid && Auth::can('sales.history.manage')): ?>
         <section class="panel">

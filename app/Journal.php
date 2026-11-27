@@ -21,7 +21,7 @@ final class Journal
 {
     public const SOURCES = [
         'sale' => 'Penjualan', 'return' => 'Retur penjualan', 'deposit' => 'Uang muka pesanan', 'receipt' => 'Penerimaan piutang',
-        'grn' => 'Pembelian (GRN)', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'cash_diff' => 'Selisih kas',
+        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'cash_diff' => 'Selisih kas',
     ];
 
     private static function methodAccount(string $method): string
@@ -111,15 +111,27 @@ final class Journal
         }
 
         // ---- GRN
-        foreach ($q("SELECT g.grn_no, g.total_cost, g.created_at, b.code AS branch, s.name AS supplier FROM goods_receipts g JOIN branches b ON b.id = g.branch_id
+        foreach ($q("SELECT g.grn_no, g.total_cost, g.landed_cost, g.landed_method, g.created_at, b.code AS branch, s.name AS supplier FROM goods_receipts g JOIN branches b ON b.id = g.branch_id
             LEFT JOIN suppliers s ON s.id = g.supplier_id WHERE g.company_id = ? AND g.created_at >= ? AND g.created_at < ? AND g.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $g) {
-            $add($g['created_at'], 'grn', $g['grn_no'], $g['branch'], 'Pembelian ' . ($g['supplier'] ?: 'tanpa supplier'),
-                [['acct_inventory', (float) $g['total_cost'], 0.0], ['acct_payable', 0.0, (float) $g['total_cost']]]);
+            // Biaya pendaratan masuk persediaan dan dibayar tunai/bank, bukan hutang supplier.
+            $landed = (float) $g['landed_cost'];
+            $add($g['created_at'], 'grn', $g['grn_no'], $g['branch'], 'Pembelian ' . ($g['supplier'] ?: 'tanpa supplier') . ($landed ? ' + biaya tambahan' : ''),
+                [['acct_inventory', (float) $g['total_cost'] + $landed, 0.0], ['acct_payable', 0.0, (float) $g['total_cost']],
+                    [self::methodAccount((string) $g['landed_method']), 0.0, $landed]]);
+        }
+
+        // ---- Retur pembelian: Dr Hutang usaha (potong hutang) atau Kas/Bank (uang kembali), Cr Persediaan
+        foreach ($q("SELECT pr.return_no, pr.total, pr.settlement, pr.refund_method, pr.created_at, b.code AS branch, s.name AS supplier FROM purchase_returns pr
+            JOIN branches b ON b.id = pr.branch_id JOIN suppliers s ON s.id = pr.supplier_id
+            WHERE pr.company_id = ? AND pr.created_at >= ? AND pr.created_at < ? AND pr.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $r) {
+            $acct = $r['settlement'] === 'payable' ? 'acct_payable' : self::methodAccount((string) $r['refund_method']);
+            $add($r['created_at'], 'purchase_return', $r['return_no'], $r['branch'], 'Retur ke ' . $r['supplier'],
+                [[$acct, (float) $r['total'], 0.0], ['acct_inventory', 0.0, (float) $r['total']]]);
         }
 
         // ---- Pembayaran hutang (tingkat perusahaan)
         foreach ($q("SELECT sp.payment_no, sp.amount, sp.method, sp.created_at, s.name FROM supplier_payments sp JOIN suppliers s ON s.id = sp.supplier_id
-            WHERE sp.company_id = ? AND sp.created_at >= ? AND sp.created_at < ?", array_merge([$companyId], $b)) as $p) {
+            WHERE sp.company_id = ? AND sp.method <> 'return' AND sp.created_at >= ? AND sp.created_at < ?", array_merge([$companyId], $b)) as $p) {
             $add($p['created_at'], 'payment', $p['payment_no'], 'HO', 'Pembayaran ke ' . $p['name'],
                 [['acct_payable', (float) $p['amount'], 0.0], [self::methodAccount($p['method']), 0.0, (float) $p['amount']]]);
         }

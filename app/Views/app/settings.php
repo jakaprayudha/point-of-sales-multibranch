@@ -27,6 +27,9 @@ $v = fn (string $k) => (string) ($values[$k] ?? '');
             <?= form_field('email', 'Email', 'email', $v('email'), $errors['email'] ?? null, ['maxlength' => 160]) ?>
             <?= form_field('tax_id', 'NPWP (opsional)', 'text', $v('tax_id'), $errors['tax_id'] ?? null, ['maxlength' => 40], 'Dicetak di struk bila diisi.') ?>
             <?= form_field('receipt_footer', 'Catatan kaki struk', 'text', $v('receipt_footer'), $errors['receipt_footer'] ?? null, ['maxlength' => 200]) ?>
+                <?= form_select('receipt_paper', 'Lebar kertas struk', Receipt::PAPERS, $v('receipt_paper'), $errors['receipt_paper'] ?? null) ?>
+                <?= form_select('costing_method', 'Metode HPP kain', ['average' => 'Rata-rata bergerak (moving average)', 'roll' => 'Per roll (harga beli roll yang dipotong, FIFO/spesifik)'], $v('costing_method'), $errors['costing_method'] ?? null) ?>
+                <?= form_select('require_2fa', 'Login 2 langkah untuk pengguna kantor pusat', ['0' => 'Tidak wajib (disarankan)', '1' => 'Wajib'], $v('require_2fa'), $errors['require_2fa'] ?? null) ?>
         </section>
 
         <div>
@@ -63,6 +66,7 @@ $v = fn (string $k) => (string) ($values[$k] ?? '');
             <section class="panel">
                 <div class="panel-head"><h2>Kebijakan penjualan</h2></div>
                 <?= form_field('return_days', 'Batas retur (hari sejak transaksi)', 'text', $v('return_days'), $errors['return_days'] ?? null, ['required' => true, 'inputmode' => 'numeric', 'maxlength' => 3], 'Lewat batas ini, retur hanya dapat diproses pengguna kantor pusat. Batas diskon, PO, void, dan koreksi stok diatur di <a href="/app/admin/approvals">Approval Settings</a>.') ?>
+                <?= form_field('order_expiry_days', 'Batalkan pesanan tanpa uang muka setelah (hari lewat tanggal ambil)', 'text', $v('order_expiry_days'), $errors['order_expiry_days'] ?? null, ['required' => true, 'inputmode' => 'numeric', 'maxlength' => 2], 'Dijalankan cron harian; reservasi stok dilepas. Pesanan dengan uang muka tidak dibatalkan otomatis. Isi 0 untuk mematikan.') ?>
             </section>
         </div>
     </div>

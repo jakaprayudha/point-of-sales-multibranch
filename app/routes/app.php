@@ -31,6 +31,12 @@ $requireAuth = function () use ($path): array {
     if ($user['must_change_password'] && $path !== '/app/account/password') {
         redirect('/app/account/password');
     }
+    // Kebijakan perusahaan: pengguna kantor pusat wajib login 2 langkah.
+    if ($user['scope'] === 'company' && $user['company_id'] !== null && $path !== '/app/account/security'
+        && Settings::get((int) $user['company_id'], 'require_2fa') === '1' && !Totp::enabled((int) $user['id'])) {
+        flash('info', 'Perusahaan mewajibkan login 2 langkah untuk pengguna kantor pusat. Aktifkan dulu untuk melanjutkan.');
+        redirect('/app/account/security');
+    }
     return $user;
 };
 $usersExist = fn (): bool => (int) db()->query('SELECT COUNT(*) FROM users')->fetchColumn() > 0;
@@ -113,6 +119,12 @@ switch ($path) {
                 $error = 'Terlalu banyak percobaan login. Silakan coba lagi dalam 15 menit.';
             } elseif ($user = Auth::attempt($login, $password)) {
                 RateLimit::clear('login', $key);
+                // Login 2 langkah: password benar, lanjut minta kode authenticator.
+                if (Totp::enabled((int) $user['id'])) {
+                    session_regenerate_id(true);
+                    $_SESSION['2fa'] = ['uid' => (int) $user['id'], 'at' => time()];
+                    redirect('/app/login/2fa');
+                }
                 Auth::login($user);
                 Audit::log('auth.login', $user['company_id'], (int) $user['id']);
                 $intended = $_SESSION['intended'] ?? '/app/dashboard';
@@ -126,6 +138,93 @@ switch ($path) {
             }
         }
         $authPage('login', 'Login', ['old' => $old, 'error' => $error, 'canRegister' => !$usersExist()], $error ? 422 : 200);
+
+    case '/app/login/2fa':
+        $guestOnly();
+        $pending = $_SESSION['2fa'] ?? null;
+        if (!is_array($pending) || time() - (int) $pending['at'] > 300) {
+            unset($_SESSION['2fa']);
+            flash('info', 'Waktu verifikasi habis. Silakan login kembali.');
+            redirect('/app/login');
+        }
+        $error = null;
+        if ($method === 'POST') {
+            $uid = (int) $pending['uid'];
+            if (RateLimit::tooMany('2fa', (string) $uid, 5, 900)) {
+                $error = 'Terlalu banyak percobaan kode. Silakan coba lagi dalam 15 menit.';
+            } elseif (Totp::check($uid, input('code'))) {
+                RateLimit::clear('2fa', (string) $uid);
+                unset($_SESSION['2fa']);
+                $stmt = db()->prepare('SELECT id, company_id, session_version FROM users WHERE id = ? AND is_active = 1');
+                $stmt->execute([$uid]);
+                $user = $stmt->fetch() ?: redirect('/app/login');
+                Auth::login($user);
+                Audit::log('auth.login', $user['company_id'], $uid, null, null, ['2fa' => true]);
+                $intended = $_SESSION['intended'] ?? '/app/dashboard';
+                unset($_SESSION['intended']);
+                redirect(is_string($intended) && preg_match('#^/app(/[A-Za-z0-9/_-]*)?$#', $intended) ? $intended : '/app/dashboard');
+            } else {
+                RateLimit::hit('2fa', (string) $uid);
+                $error = 'Kode tidak cocok. Gunakan kode 6 digit terbaru dari aplikasi authenticator, atau kode cadangan.';
+            }
+        }
+        $authPage('two-factor', 'Verifikasi 2 Langkah', ['error' => $error], $error ? 422 : 200);
+
+    // ---------------------------------------------------------------- Keamanan akun (2FA)
+    case '/app/account/security':
+        $user = $requireAuth();
+        $uid = (int) $user['id'];
+        $enabled = Totp::enabled($uid);
+        $codes = null;
+        $error = null;
+        if ($method === 'POST') {
+            $action = input('action');
+            if ($action === 'start' && !$enabled) {
+                $_SESSION['totp_setup'] = Totp::newSecret();
+            } elseif ($action === 'confirm' && !$enabled && isset($_SESSION['totp_setup'])) {
+                if (Totp::verify($_SESSION['totp_setup'], input('code'))) {
+                    [$codes, $hashes] = Totp::recoveryCodes();
+                    db()->prepare('UPDATE users SET totp_secret = ?, totp_enabled_at = ?, totp_recovery = ?, updated_at = ? WHERE id = ?')
+                        ->execute([Totp::encrypt($_SESSION['totp_setup']), now(), json_encode($hashes), now(), $uid]);
+                    unset($_SESSION['totp_setup']);
+                    Audit::log('auth.2fa_enabled', $user['company_id'], $uid, 'user', (string) $uid);
+                    $enabled = true;
+                } else {
+                    $error = 'Kode tidak cocok. Pastikan jam ponsel benar, lalu masukkan kode terbaru.';
+                }
+            } elseif (in_array($action, ['disable', 'recovery'], true) && $enabled) {
+                $stmt = db()->prepare('SELECT password_hash FROM users WHERE id = ?');
+                $stmt->execute([$uid]);
+                if (RateLimit::tooMany('2fa', (string) $uid, 5, 900)) {
+                    $error = 'Terlalu banyak percobaan. Coba lagi dalam 15 menit.';
+                } elseif (!password_verify((string) ($_POST['password'] ?? ''), (string) $stmt->fetchColumn()) || !Totp::check($uid, input('code'))) {
+                    RateLimit::hit('2fa', (string) $uid);
+                    $error = 'Password atau kode salah.';
+                } elseif ($action === 'disable') {
+                    if ($user['scope'] === 'company' && $user['company_id'] !== null && Settings::get((int) $user['company_id'], 'require_2fa') === '1') {
+                        $error = 'Perusahaan mewajibkan login 2 langkah untuk pengguna kantor pusat.';
+                    } else {
+                        db()->prepare('UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_recovery = NULL, updated_at = ? WHERE id = ?')->execute([now(), $uid]);
+                        Audit::log('auth.2fa_disabled', $user['company_id'], $uid, 'user', (string) $uid);
+                        flash('success', 'Login 2 langkah dinonaktifkan.');
+                        redirect('/app/account/security');
+                    }
+                } else {
+                    [$codes, $hashes] = Totp::recoveryCodes();
+                    db()->prepare('UPDATE users SET totp_recovery = ? WHERE id = ?')->execute([json_encode($hashes), $uid]);
+                    Audit::log('auth.2fa_recovery_regenerated', $user['company_id'], $uid, 'user', (string) $uid);
+                }
+            }
+        }
+        $secret = $_SESSION['totp_setup'] ?? null;
+        $stmt = db()->prepare('SELECT totp_enabled_at, totp_recovery FROM users WHERE id = ?');
+        $stmt->execute([$uid]);
+        $info = $stmt->fetch();
+        $appPage('account-security', 'Keamanan Akun', [
+            'user' => $user, 'module' => ['groupLabel' => 'Akun', 'label' => 'Keamanan Akun'], 'enabled' => $enabled, 'secret' => $secret,
+            'uri' => $secret ? Totp::uri($secret, (string) $user['email']) : null, 'codes' => $codes, 'error' => $error,
+            'enabledAt' => $info['totp_enabled_at'], 'recoveryLeft' => count(json_decode((string) $info['totp_recovery'], true) ?: []),
+        ], $error ? 422 : 200);
 
     case '/app/logout':
         if ($method !== 'POST') {

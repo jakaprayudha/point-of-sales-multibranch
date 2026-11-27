@@ -1,0 +1,57 @@
+== PURCHASE REQUEST ==
+1. cabang buat PR                                 PR/BDG-01/YYMM/0001 submitted
+2. pcs pecahan ditolak                            Baris 1: jumlah tidak valid (bilangan bulat pcs).
+3. cabang setujui sendiri                         Purchase Request disetujui oleh kantor pusat.
+4. HO setujui                                     approved
+5. PO dari PR (form terisi)                       200 2 baris
+6. buat PO dari PR (HO, 50 jt)                    46000000.00 approved / PR ordered
+7. PR yang sudah dipakai                          PR harus berstatus disetujui untuk dibuatkan PO.
+8. cetak PO                                       200 1
+== HUTANG SUPPLIER ==
+9. hutang dari GRN                                200000.00 / open
+10. bayar melebihi hutang                         Pembayaran melebihi total terbuka Rp 200.000.
+11. bayar sebagian 150.000                        150000.00 / open
+12. lunasi 50.000                                 200000.00 / paid / alokasi 2
+13. gudang bayar hutang (tanpa izin)              Anda tidak memiliki izin membayar hutang supplier.
+== PELANGGAN & HARGA ==
+14. kelompok Grosir diskon 10%                    1
+15. pelanggan Toko Maju (limit 500rb)             CUST-00001 500000.00 14
+16. cabang ubah limit kredit                      500000.00 14
+17. pelanggan umum (kode otomatis)                CUST-00002
+18. cari pelanggan di POS                         Toko Maju Grosir limit 500000
+19. harga NVY: umum vs Grosir                     [{'min': 0, 'price': 40000, 'source': 'Harga dasar'}] | [(0, 36000), (0, 40000)]
+20. price list BDG: NVY ≥10 m Rp35.000 + diskon 20% kategori aksesori 2
+21. tiers NVY umum di BDG                         [(0, 40000, 'Harga dasar'), (10000, 35000, 'Promo Bandung')]
+22. jual 12 m (≥10 m) + 10 pcs aksesori         INV/BDG-01/YYMM/0001 total 432000.00
+    harga tersimpan (snapshot)                    KT-001-NVY @35000.00 cost - | AK-018-NAT @1200.00 cost 2000.00
+23. jual 5 m (di bawah min qty)                   INV/BDG-01/YYMM/0002 total 200000.00
+24. pelanggan Grosir 5 m (diskon 10%)             INV/BDG-01/YYMM/0003 total 180000.00
+    nama & id pelanggan tersimpan                 Toko Maju #1
+== VOUCHER ==
+25. voucher HEMAT10 (10%, maks 15rb, min 100rb, kuota 1)HEMAT10 percent 10.00
+26. cek voucher subtotal 50rb                     {"error":"Voucher HEMAT10 berlaku untuk belanja minimal Rp 100.000."}
+27. cek voucher subtotal 400rb                    {"ok":true,"code":"HEMAT10","amount":15000,"description":null}
+28. checkout dengan voucher (12 m)                INV/BDG-01/YYMM/0004 total 405000.00
+    tersimpan / kuota                             HEMAT10 -15000.00 total 405000.00 / dipakai 1
+29. voucher kuota habis                           Kuota voucher HEMAT10 sudah habis. 
+30. void → kuota kembali                        void / dipakai 0
+31. struk menampilkan voucher                     200 1
+== TEMPO & PIUTANG ==
+32. tempo tanpa pelanggan                         Pembayaran tempo hanya untuk pelanggan terdaftar. 
+32b. kartu kredit tanpa pelanggan                 INV/BDG-01/YYMM/0005 total 12000.00
+    piutang dari kartu kredit: 0
+33. tempo pelanggan tanpa limit (Bu Ani)          Melebihi sisa limit kredit Bu Ani (Rp 0). 
+34. tempo Toko Maju 10 m (Grosir)                 INV/BDG-01/YYMM/0006 total 350000.00
+    piutang                                       350000.00 jatuh tempo 2026-12-11 open
+35. melebihi sisa limit (150rb)                   Melebihi sisa limit kredit Toko Maju (Rp 150.000). 
+36. split tempo + tunai                           INV/BDG-01/YYMM/0007 total 180000.00
+37. kas shift tidak termasuk tempo                Tempo di ringkasan: 0
+38. retur potong piutang (2 m)                    70000.00 tempo / piutang 280000.00
+39. halaman Receivables                           200 1
+40. terima bayar 300.000 (FIFO)                   6:280000.00/280000.00 paid,7:20000.00/100000.00 open
+41. bayar melebihi sisa                           Pembayaran melebihi total terbuka Rp 80.000.
+42. void penjualan tempo yang sudah dibayar       Transaksi sudah memiliki retur. Gunakan retur untuk koreksi.
+43. void tempo belum dibayar                      completed / piutang open
+44. riwayat pelanggan                             200 5 transaksi
+45. hak: kasir buat price list                    403
+46. ledger tetap konsisten                        roll≠ledger: 0, pcs≠ledger: 0

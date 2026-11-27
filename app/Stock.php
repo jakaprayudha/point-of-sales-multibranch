@@ -17,6 +17,7 @@ final class Stock
         'quarantine' => ['Karantina', 'warn'],
         'empty' => ['Habis', 'off'],
         'lost' => ['Hilang', 'off'],
+        'returned' => ['Diretur ke supplier', 'off'],
     ];
 
     /** Status yang dihitung sebagai stok fisik di lokasi. */
@@ -35,6 +36,8 @@ final class Stock
         'adjustment' => 'Penyesuaian stok',
         'opname_adjustment' => 'Penyesuaian opname',
         'write_off' => 'Write-off / rusak',
+        'purchase_return' => 'Retur pembelian',
+        'roll_split' => 'Potong roll',
     ];
 
     public const OPNAME_SCOPES = ['full' => 'Full count (semua barang)', 'partial' => 'Partial (per kategori)', 'cycle' => 'Cycle count (barang terpilih)'];
@@ -322,6 +325,7 @@ final class Stock
             'transfer' => "/app/transfers/requests/$id",
             'opname' => "/app/inventory/opname/$id",
             'roll' => "/app/inventory/rolls/$id",
+            'purchase_return' => "/app/purchasing/returns/$id",
             default => null,
         };
     }

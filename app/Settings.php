@@ -14,20 +14,26 @@ final class Settings
         'email' => '',
         'tax_id' => '',
         'receipt_footer' => 'Terima kasih atas kunjungan Anda',
+        'receipt_paper' => '80',
         'prefix_INV' => 'INV',
         'prefix_SO' => 'SO',
         'prefix_RTN' => 'RTN',
         'prefix_PO' => 'PO',
         'prefix_GRN' => 'GRN',
         'prefix_TRF' => 'TRF',
+        'prefix_PRT' => 'PRT',
         'default_uom' => 'm',
         'length_decimals' => '3',
         'return_days' => '7',
+        'order_expiry_days' => '3',
+        'require_2fa' => '0',
+        'costing_method' => 'average',
         'po_approval_limit' => '10000000',
         // Approval Settings (Fase 5). Kosong berarti tidak memerlukan persetujuan.
         'void_approval_limit' => '',
         'adjust_limit_m' => '',
         'adjust_limit_pcs' => '',
+        'po_second_approval_limit' => '',
         // Cycle count (Fase 6): interval hitung per kelas ABC, dalam hari.
         'cycle_days_a' => '30',
         'cycle_days_b' => '60',
@@ -66,7 +72,7 @@ final class Settings
     ];
 
     /** Kunci yang diatur di Administration > Approval Settings, bukan di form System Settings. */
-    public const APPROVAL_KEYS = ['po_approval_limit', 'void_approval_limit', 'adjust_limit_m', 'adjust_limit_pcs'];
+    public const APPROVAL_KEYS = ['po_approval_limit', 'po_second_approval_limit', 'void_approval_limit', 'adjust_limit_m', 'adjust_limit_pcs'];
 
     public const DOC_TYPES = [
         'INV' => 'Penjualan (struk)',
@@ -75,6 +81,7 @@ final class Settings
         'PO' => 'Purchase order',
         'GRN' => 'Penerimaan barang (GRN)',
         'TRF' => 'Transfer stok',
+        'PRT' => 'Retur pembelian',
     ];
 
     public const LENGTH_DECIMALS = [
@@ -151,6 +158,9 @@ final class Settings
         if (mb_strlen($v['tax_id']) > 40) {
             $errors['tax_id'] = 'NPWP maksimal 40 karakter.';
         }
+        if (!isset(Receipt::PAPERS[$v['receipt_paper']])) {
+            $errors['receipt_paper'] = 'Pilih lebar kertas struk.';
+        }
         if (mb_strlen($v['receipt_footer']) > 200) {
             $errors['receipt_footer'] = 'Catatan struk maksimal 200 karakter.';
         }
@@ -170,6 +180,17 @@ final class Settings
         }
         if (!isset(self::LENGTH_DECIMALS[$v['length_decimals']])) {
             $errors['length_decimals'] = 'Pilih presisi panjang.';
+        }
+        if (!in_array($v['costing_method'], ['average', 'roll'], true)) {
+            $errors['costing_method'] = 'Pilih metode HPP.';
+        }
+        if (!in_array($v['require_2fa'], ['0', '1'], true)) {
+            $errors['require_2fa'] = 'Pilihan tidak valid.';
+        }
+        if (!preg_match('/^\d{1,2}$/D', $v['order_expiry_days']) || (int) $v['order_expiry_days'] > 90) {
+            $errors['order_expiry_days'] = 'Isi 0–90 hari (0 = tidak dibatalkan otomatis).';
+        } else {
+            $v['order_expiry_days'] = (string) (int) $v['order_expiry_days'];
         }
         if (!preg_match('/^\d{1,3}$/D', $v['return_days']) || (int) $v['return_days'] > 365) {
             $errors['return_days'] = 'Isi 0–365 hari.';
@@ -218,6 +239,11 @@ final class Settings
             $errors['po_approval_limit'] = 'Isi nominal rupiah, misalnya 10000000.';
         } else {
             $v['po_approval_limit'] = (string) (int) $v['po_approval_limit'];
+        }
+        if ($v['po_second_approval_limit'] !== '' && !preg_match('/^\d{1,13}$/D', $v['po_second_approval_limit'])) {
+            $errors['po_second_approval_limit'] = 'Isi nominal rupiah, atau kosongkan untuk menonaktifkan.';
+        } elseif ($v['po_second_approval_limit'] !== '') {
+            $v['po_second_approval_limit'] = (string) (int) $v['po_second_approval_limit'];
         }
         if ($v['void_approval_limit'] !== '' && !preg_match('/^\d{1,13}$/D', $v['void_approval_limit'])) {
             $errors['void_approval_limit'] = 'Isi nominal rupiah (0 = semua void perlu persetujuan), atau kosongkan.';

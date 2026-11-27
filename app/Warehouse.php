@@ -194,7 +194,7 @@ final class Warehouse
             if (!$t || $t['status'] !== 'approved' || (int) $t['from_branch_id'] !== $branchId) {
                 continue;
             }
-            $plan[(int) $tid] = ['rolls' => [], 'pcs' => []];
+            $plan[(int) $tid] = ['rolls' => [], 'pcs' => [], 'cuts' => []];
             foreach ($t['lines'] as $l) {
                 $lineId = (int) $l['id'];
                 if ($l['sell_mode'] === 'length') {
@@ -208,9 +208,16 @@ final class Warehouse
                         }
                         $taken[(int) $r['id']] = true;
                         $plan[(int) $tid]['rolls'][$lineId][] = (int) $r['id'];
-                        $sum = bcadd($sum, $r['remaining_length'], 3);
+                        // Roll terakhir dipotong agar kiriman pas dengan permintaan.
+                        $need = bcsub($l['requested_qty'], $sum, 3);
+                        $take = bccomp($r['remaining_length'], $need, 3) > 0 ? $need : $r['remaining_length'];
+                        if (bccomp($take, $r['remaining_length'], 3) < 0) {
+                            $plan[(int) $tid]['cuts'][$lineId][(int) $r['id']] = $take;
+                        }
+                        $sum = bcadd($sum, $take, 3);
                         $picks[] = ['bin' => $r['bin_location'] ?: 'Area penerimaan', 'roll' => $r['roll_code'], 'batch' => $r['batch'], 'item' => variant_label($l), 'sku' => $l['sku'],
-                            'qty' => Num::length($r['remaining_length']) . ' m', 'transfer' => $t['transfer_no'], 'to' => $t['to_code'], 'received_at' => $r['received_at']];
+                            'qty' => Num::length($take) . ' m' . (bccomp($take, $r['remaining_length'], 3) < 0 ? ' (potong dari ' . Num::length($r['remaining_length']) . ')' : ''),
+                            'transfer' => $t['transfer_no'], 'to' => $t['to_code'], 'received_at' => $r['received_at']];
                     }
                     if (bccomp($sum, '0', 3) === 0) {
                         $short[] = "{$t['transfer_no']}: {$l['sku']} tidak ada roll tersedia";
@@ -241,7 +248,7 @@ final class Warehouse
         $ok = 0;
         foreach ($wave['plan'] as $tid => $p) {
             try {
-                Transfer::pick($user, $tid, $p['rolls'], $p['pcs']);
+                Transfer::pick($user, $tid, $p['rolls'], $p['pcs'], $p['cuts']);
                 Audit::log('transfers.pick', (int) $user['company_id'], (int) $user['id'], 'transfer', (string) $tid, ['wave' => true]);
                 $ok++;
             } catch (PosError $ex) {

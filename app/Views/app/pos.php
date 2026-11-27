@@ -41,6 +41,7 @@
 <div class="pos" id="pos"
      data-order='<?= $order ? e(json_encode(['id' => (int) $order['id'], 'no' => $order['order_no'], 'customer' => $order['customer_name'], 'dp' => (int) $order['dp_amount'], 'cart' => $order['cart']], JSON_UNESCAPED_UNICODE)) : '' ?>'
      data-csrf="<?= e(csrf_token()) ?>"
+     data-qris="<?= Payments::enabled() ? Payments::provider() : '' ?>"
      data-branch-id="<?= (int) $branch['id'] ?>" data-branch-code="<?= e($branch['code']) ?>" data-user-id="<?= (int) $user['id'] ?>"
      data-discount-limit="<?= $discountLimit ?>"
      data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS + [Pos::CREDIT => 'Tempo'], JSON_UNESCAPED_UNICODE)) ?>'>
@@ -145,6 +146,19 @@
         </section>
     </div>
 
+    <div class="modal" id="qris" hidden role="dialog" aria-modal="true" aria-labelledby="qris-title">
+        <div class="modal-card qris-card">
+            <h2 id="qris-title">QRIS · <span id="qris-amount"></span></h2>
+            <p class="muted small">Minta pelanggan memindai dengan aplikasi bank atau e-wallet. Nominal sudah tercantum di QR.</p>
+            <div class="qris-code" id="qris-code" aria-live="polite"></div>
+            <p class="qris-status" id="qris-status" role="status">Menunggu pembayaran…</p>
+            <p class="muted small" id="qris-ref"></p>
+            <div class="btn-row">
+                <button type="button" class="btn btn-ghost" id="qris-close">Tutup</button>
+                <button type="button" class="btn btn-ghost" id="qris-sim" hidden>Simulasikan lunas (mode uji)</button>
+            </div>
+        </div>
+    </div>
     <div class="modal" id="done" hidden role="dialog" aria-modal="true" aria-labelledby="done-title">
         <div class="modal-card">
             <span class="ico-tile ok lg"><?= icon('check') ?></span>
@@ -162,5 +176,6 @@
         </div>
     </div>
 </div>
+<?php if (Payments::enabled()): ?><script src="<?= e(asset('js/qr.js')) ?>" defer></script><?php endif; ?>
 <script src="<?= e(asset('js/pos.js')) ?>" defer></script>
 <?php endif; ?>

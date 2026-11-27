@@ -75,8 +75,10 @@ function start_session(): void
 
 function is_https(): bool
 {
+    // Di belakang proxy/CDN (misalnya Cloudflare) protokol asli ada di X-Forwarded-Proto.
     return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || ($_SERVER['SERVER_PORT'] ?? '') === '443';
+        || ($_SERVER['SERVER_PORT'] ?? '') === '443'
+        || strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https';
 }
 
 function csrf_token(): string

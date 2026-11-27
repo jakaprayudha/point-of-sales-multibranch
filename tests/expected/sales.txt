@@ -1,0 +1,45 @@
+== VOID ==
+1. penjualan A                                    INV/BDG-01/YYMM/0001 total 128000.00
+   roll / kancing setelah jual                    49.650 / 188.000
+2. void alasan terlalu pendek                     Tulis alasan void (minimal 5 karakter).
+3. void dengan alasan                             Transaksi INV/BDG-01/YYMM/0001 dibatalkan. Stok sudah dikembalikan.
+   status / roll / kancing                        void / 52.400 available (awal 52.400) / 200.000
+4. void ulang                                     Transaksi sudah dibatalkan.
+== RETUR ==
+5. penjualan C (diskon 10%)                       INV/BDG-01/YYMM/0002 total 193500.00
+   roll setelah jual                              47.400
+6. form retur                                     200 2 baris bisa diretur
+7. retur 2 m baik, refund tunai                   303 RTN/BDG-01/YYMM/0001 bruto 80000.00 refund 72000.00
+   roll kembali +2 m                              49.400
+8. retur 4 m (sisa 3 m)                           422 melebihi yang bisa diretur (3,00 m).
+9. retur sisa 3 m + 10 pcs rusak                  303 RTN/BDG-01/YYMM/0002 bruto 135000.00 refund 121500.00
+   roll & kancing TIDAK bertambah                 49.400 / 190.000
+   total refund = total transaksi                 193500.00 = 193500.00
+10. retur lagi (sudah habis)                      422 
+11. void transaksi yang sudah diretur             Transaksi sudah memiliki retur. Gunakan retur untuk koreksi.
+12. daftar / detail / cetak retur                 200 200 200
+== PESANAN ==
+13. buat pesanan (10 m + 20 pcs, DP 50rb)         {"ok":true,"url":"/app/sales/orders/1"}
+    reservasi                                     77=10.000,pcs=20.000
+14. stok tampil di POS berkurang                  roll RL-BDG-01-0019 fisik 52.400, bisa dijual 42.400 reservasi 10.000
+15. kasir jual seluruh sisa fisik roll            Sisa roll RL-BDG-01-0019 yang tersedia hanya 42,40 m, diminta 52,40 m. 
+16. pesanan melebihi stok                         {"error":"Baris 1: stok Satin Silk Champagne tidak cukup, kurang 9.908,80 m."}
+17. DP melebihi total                             {"error":"Uang muka tidak boleh melebihi total pesanan."}
+18. POS ?order= (pesanan aktif)                   200 Memproses pesanan
+19. checkout pesanan (bayar sisa)                 INV/BDG-01/YYMM/0003 total 480000.00
+    status pesanan / reservasi                    completed / 0 reservasi
+    pembayaran penjualan                          dp=50000.00,cash=430000.00
+    roll berkurang sesuai reservasi               42.400 (sebelum 52.400)
+20. checkout pesanan yang sama lagi               Pesanan tidak ditemukan atau sudah tidak aktif. 
+21. POS ?order= pesanan selesai                   303
+22. pesanan 2 (5 yd) reservasi                    4.572 m
+23. batalkan pesanan 2 + refund DP                cancelled / 0 reservasi / dp=20000.00,dp_refund=20000.00
+24. daftar & detail pesanan                       200 200 200 200
+== SHIFT & LEDGER ==
+25. kas seharusnya (halaman vs manual)            1101500 vs 1101500
+26. sisa roll = ledger                            semua cocok
+27. stok pcs = ledger                             semua cocok
+28. jenis ledger                                  opening_balance:121,sales_issue:6,sales_return:1,sales_void:2
+29. void setelah shift ditutup                    Transaksi sudah memiliki retur. Gunakan retur untuk koreksi.
+30. retur tanpa shift terbuka                     Buka shift kasir terlebih dahulu, karena pengembalian dana dicatat di shift. 
+31. HO semua lokasi: pesanan / retur / riwayat    200 200 200 200

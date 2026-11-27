@@ -378,6 +378,16 @@ final class Pos
                     throw new PosError('Pesanan tidak ditemukan atau sudah tidak aktif.');
                 }
                 $customer = $customer ?: $order['customer_name'];
+                // Pesanan milik pelanggan terdaftar: pelanggan ikut ke penjualan (harga kelompok & tempo).
+                if (!$cust && !empty($order['customer_id'])) {
+                    $cust = Customers::find($companyId, (int) $order['customer_id']);
+                    if ($cust && $cust['is_active']) {
+                        $customer = $cust['name'];
+                        $groupId = $cust['group_id'] !== null ? (int) $cust['group_id'] : null;
+                    } else {
+                        $cust = null;
+                    }
+                }
                 $stmt = $pdo->prepare('SELECT * FROM sales_order_lines WHERE order_id = ? ORDER BY id');
                 $stmt->execute([$orderId]);
                 foreach ($stmt->fetchAll() as $ol) {
@@ -539,7 +549,14 @@ final class Pos
                         throw new PosError('Melebihi sisa limit kredit ' . $cust['name'] . ' (Rp ' . Num::format(max(0, (float) $availableCredit)) . ').');
                     }
                 }
-                $payments[] = ['method' => $method, 'amount' => $amount, 'reference' => mb_substr(trim((string) ($p['reference'] ?? '')), 0, 60) ?: null];
+                $ref = mb_substr(trim((string) ($p['reference'] ?? '')), 0, 60) ?: null;
+                $intent = null;
+                // QRIS dinamis: tagihan gateway harus lunas, nominal sama, dan belum dipakai.
+                if ($method === 'qris' && (int) ($p['intent_id'] ?? 0) > 0) {
+                    $intent = Payments::lockForSale($companyId, $branchId, (int) $p['intent_id'], $amount);
+                    $ref = $intent['ref'];
+                }
+                $payments[] = ['method' => $method, 'amount' => $amount, 'reference' => $ref, 'intent' => $intent];
                 $paid = bcadd($paid, $amount, 2);
                 if ($method === 'cash') {
                     $cash = bcadd($cash, $amount, 2);
@@ -556,6 +573,15 @@ final class Pos
 
             // ---- Simpan penjualan.
             $now = now();
+            $costingByRoll = Settings::get($companyId, 'costing_method') === 'roll';
+            $rollCosts = [];
+            if ($costingByRoll && $rollNeed) {
+                $rc = $pdo->prepare('SELECT id, unit_cost FROM rolls WHERE id IN (' . implode(',', array_fill(0, count($rollNeed), '?')) . ')');
+                $rc->execute(array_keys($rollNeed));
+                foreach ($rc->fetchAll() as $r) {
+                    $rollCosts[(int) $r['id']] = $r['unit_cost'];
+                }
+            }
             $saleNo = self::nextNumber($companyId, 'INV', $branch['code']);
             $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, order_id, sale_no, idempotency_key, offline_no, offline_at, customer_name, customer_id, subtotal, discount_total,
                     voucher_code, voucher_amount, total, paid_total, change_amount, status, cashier_id, created_at)
@@ -584,7 +610,24 @@ final class Pos
             foreach ($lines as $line) {
                 $v = $line['variant'];
                 $desc = trim($v['product_name'] . ' ' . ($v['color_name'] ?? '') . ($v['pattern'] ? ' ' . $v['pattern'] : ''));
-                $insLine->execute([$saleId, $v['id'], $v['sku'], $desc, $line['uom'], $line['qty'], $line['base'], $line['price'], $v['cost_price'], $line['total']]);
+                // HPP: rata-rata bergerak, atau (metode per roll) rata-rata tertimbang harga beli roll yang dipotong.
+                $unitCost = $v['cost_price'];
+                if ($costingByRoll && $line['allocs']) {
+                    $sum = '0';
+                    $ok = true;
+                    foreach ($line['allocs'] as $rid => $len) {
+                        $rc = $rollCosts[$rid] ?? null;
+                        if ($rc === null) {
+                            $ok = false;
+                            break;
+                        }
+                        $sum = bcadd($sum, bcmul($len, $rc, 6), 6);
+                    }
+                    if ($ok) {
+                        $unitCost = Num::round(bcdiv($sum, $line['base'], 6), 2);
+                    }
+                }
+                $insLine->execute([$saleId, $v['id'], $v['sku'], $desc, $line['uom'], $line['qty'], $line['base'], $line['price'], $unitCost, $line['total']]);
                 $lineId = (int) $pdo->lastInsertId();
                 foreach ($line['allocs'] as $rollId => $len) {
                     $insAlloc->execute([$lineId, $rollId, $len]);
@@ -607,6 +650,9 @@ final class Pos
             $insPay = $pdo->prepare('INSERT INTO payments (sale_id, method, amount, reference, created_at) VALUES (?, ?, ?, ?, ?)');
             foreach ($payments as $p) {
                 $insPay->execute([$saleId, $p['method'], $p['amount'], $p['reference'], $now]);
+                if (!empty($p['intent'])) {
+                    $pdo->prepare('UPDATE payment_intents SET sale_id = ? WHERE id = ? AND sale_id IS NULL')->execute([$saleId, $p['intent']['id']]);
+                }
             }
             $pdo->commit();
             return ['sale_id' => $saleId, 'sale_no' => $saleNo, 'total' => $total, 'change' => $change, 'duplicate' => false];
@@ -751,14 +797,15 @@ final class Pos
 
     // ------------------------------------------------------------------ Riwayat
 
-    public static function findSale(int $companyId, int $saleId, ?array $branchIds): ?array
+    /** $anyCompany: hanya untuk struk publik bertanda tangan (perusahaan diambil dari transaksi). */
+    public static function findSale(int $companyId, int $saleId, ?array $branchIds, bool $anyCompany = false): ?array
     {
         $stmt = db()->prepare('SELECT s.*, b.name AS branch_name, b.code AS branch_code, b.address AS branch_address, b.phone AS branch_phone,
                 c.name AS company_name, u.name AS cashier_name, sh.status AS shift_status, vu.name AS voided_by_name, o.order_no
             FROM sales s JOIN branches b ON b.id = s.branch_id JOIN companies c ON c.id = s.company_id JOIN users u ON u.id = s.cashier_id
             LEFT JOIN cashier_shifts sh ON sh.id = s.shift_id LEFT JOIN users vu ON vu.id = s.voided_by LEFT JOIN sales_orders o ON o.id = s.order_id
-            WHERE s.id = ? AND s.company_id = ?');
-        $stmt->execute([$saleId, $companyId]);
+            WHERE s.id = ? AND (s.company_id = ? OR ?)');
+        $stmt->execute([$saleId, $companyId, $anyCompany ? 1 : 0]);
         $sale = $stmt->fetch();
         if (!$sale || ($branchIds !== null && !in_array((int) $sale['branch_id'], $branchIds, true))) {
             return null;

@@ -54,6 +54,7 @@ final class Modules
                 'admins' => ['Admin Head Office', 'shield', 1, 'Akun Admin Head Office untuk setiap perusahaan klien.', ['Buat Admin HO dengan password awal', 'Kirim link reset password', 'Aktifkan atau nonaktifkan akun'], true],
                 'users' => ['Semua Pengguna', 'users', 1, 'Seluruh akun pengguna di semua perusahaan.', ['Filter perusahaan, peran, dan status', 'Kirim link reset password', 'Aktifkan atau nonaktifkan akun'], true],
                 'audit' => ['Audit Log', 'files', 1, 'Riwayat aktivitas akun dan administrasi (tanpa transaksi bisnis).', ['Login, logout, dan perubahan password', 'Perubahan perusahaan, cabang, dan pengguna'], true],
+                'health' => ['System Health', 'shield', 6, 'Kesiapan server, backup database, dan tugas terjadwal.', ['Cek PHP, ekstensi, HTTPS, folder, dan migrasi', 'Backup database terkompresi', 'Status cron harian'], true],
             ]],
             'overview' => ['Overview', [
                 'dashboard' => ['Dashboard HO', 'chart', 1, 'Ringkasan kondisi seluruh perusahaan.', ['Penjualan hari ini, MTD, dan YTD', 'Estimasi gross profit', 'Nilai dan total panjang stok', 'Transfer dan PO yang tertunda'], true],
@@ -91,6 +92,7 @@ final class Modules
             'purchasing' => ['Purchasing', [
                 'requests' => ['Purchase Request', 'clipboard', 4, 'Permintaan pembelian dari cabang atau gudang.', ['Pilih SKU, kuantitas, dan lokasi tujuan', 'Pengajuan persetujuan'], true],
                 'orders' => ['Purchase Orders', 'receipt', 4, 'Pesanan pembelian ke supplier.', ['Dibuat dari PR atau langsung', 'Harga, diskon, pajak, dan termin', 'Persetujuan berdasarkan limit'], true],
+                'returns' => ['Purchase Returns', 'swap', 6, 'Retur barang ke supplier.', ['Roll rusak atau salah kirim keluar dari gudang', 'Potong hutang atau uang kembali', 'Nota retur untuk supplier'], true],
                 'suppliers' => ['Suppliers', 'users', 4, 'Data pemasok.', ['Kontak, termin, dan rekening', 'Daftar produk yang disuplai'], true],
             ]],
             'transfers' => ['Transfers', [

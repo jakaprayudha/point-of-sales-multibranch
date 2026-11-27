@@ -1,0 +1,39 @@
+1. POS sebelum shift                              Buka shift kasir
+2. buka shift 500.000                             303
+   roll Navy di BDG: RL-BDG-01-0005 (#21) 52.400 m, #22 47.800 m
+3. scan kode roll RL-BDG-01-0005                  KT-001-NVY roll: 21
+4. detail varian                                  2 roll, 4 warna
+5. 2,75 m Navy + 12 kancing, tunai 150rb          {"ok":true,"sale_id":1,"sale_no":"INV/BDG-01/YYMM/0001","total":"128000.00","change":"22000.00","duplicate":false,"receipt_url":"/app/sales/receipt/1"}
+   sisa roll / stok kancing                       49.650 m partial / 188.000 pcs
+6. kirim ulang kunci sama                         {"ok":true,"sale_id":1,"sale_no":"INV/BDG-01/YYMM/0001","total":"128000.00","change":"22000.00","duplicate":true,"receipt_url":"/app/sales/receipt/1"}
+   jumlah penjualan / sisa roll                   1 / 49.650
+7. alokasi 2 roll (52.150 m)                      {"ok":true,"sale_id":2,"sale_no":"INV/BDG-01/YYMM/0002","total":"2086000.00","change":"0.00","duplicate":false,"receipt_url":"/app/sales/receipt/2"}
+   roll 1 habis, roll 2 berkurang                 RL-BDG-01-0005=0.000 empty, RL-BDG-01-0006=45.300 partial
+8. melebihi sisa roll                             {"error":"Sisa roll RL-BDG-01-0006 yang tersedia hanya 45,30 m, diminta 999,00 m."}
+9. roll milik cabang lain                         {"error":"Roll tidak tersedia di lokasi ini."}
+10. roll Navy dipakai untuk Hitam                 {"error":"Baris 1: roll RL-BDG-01-0006 bukan untuk barang ini."}
+11. alokasi tidak sama dgn panjang                {"error":"Baris 1: alokasi roll (1.000 m) tidak sama dengan panjang jual (2.000 m)."}
+12. 3 yard (= 2,743 m)                            {"ok":true,"sale_id":3,"sale_no":"INV/BDG-01/YYMM/0003","total":"109720.00","change":"280.00","duplicate":false,"receipt_url":"/app/sales/receipt/3"}
+    baris tersimpan                               3.000 yd = 2.743 m x 40000.00 = 109720.00
+13. harga dari klien diabaikan                    {"ok":true,"sale_id":4,"sale_no":"INV/BDG-01/YYMM/0004","total":"3000.00","change":"0.00","duplicate":false,"receipt_url":"/app/sales/receipt/4"}
+14. diskon 11% (batas 10%)                        {"error":"Diskon melebihi batas peran Anda (10% = Rp 3.000)."}
+15. diskon tepat 10%                              {"ok":true,"sale_id":5,"sale_no":"INV/BDG-01/YYMM/0005","total":"27000.00","change":"3000.00","duplicate":false,"receipt_url":"/app/sales/receipt/5"}
+16. QRIS melebihi total                           {"error":"Pembayaran non-tunai melebihi total belanja."}
+17. bayar kurang                                  {"error":"Pembayaran kurang Rp 14.000."}
+18. split debit + tunai                           {"ok":true,"sale_id":6,"sale_no":"INV/BDG-01/YYMM/0006","total":"15000.00","change":"5000.00","duplicate":false,"receipt_url":"/app/sales/receipt/6"}
+19. pcs pecahan                                   {"error":"Baris 1: jumlah harus bilangan bulat lebih dari 0."}
+20. tanpa token CSRF                              419
+21. dua kasir, roll 52.400 m, @ 36.680 m          berhasil 1, ditolak stok 1
+    sisa roll                                     15.720
+22. struk                                         200 Bu Sari Kembali TOTAL 
+23. riwayat penjualan                             200 7 baris
+24. detail penjualan                              200
+25. ledger = alokasi roll                         cocok
+26. sisa setiap roll = jumlah ledger              semua cocok
+27. stok pcs = jumlah ledger                      semua cocok
+28. nomor transaksi                               INV/BDG-01/YYMM/0001, INV/BDG-01/YYMM/0002, INV/BDG-01/YYMM/0003, INV/BDG-01/YYMM/0004, INV/BDG-01/YYMM/0005, INV/BDG-01/YYMM/0006, INV/BDG-01/YYMM/0007
+29. Admin Gudang buka POS                         403
+30. tutup shift (uang kurang 2.000)               303
+    tercatat                                      expected = tampilan: 1, selisih -2000.00
+31. checkout setelah shift ditutup                {"error":"Shift kasir belum dibuka."}
+32. HO riwayat semua cabang                       200 7 baris

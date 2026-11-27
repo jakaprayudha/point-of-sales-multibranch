@@ -183,8 +183,8 @@ if ($path === '/app/purchasing/orders' || preg_match('#^/app/purchasing/orders/(
                     throw new PosError('Anda tidak memiliki izin.');
                 }
                 if (input('action') === 'approve') {
-                    Purchasing::approvePo($user, $po);
-                    flash('success', 'PO disetujui.');
+                    $step = Purchasing::approvePo($user, $po);
+                    flash('success', $step === 'first' ? 'Persetujuan pertama dicatat. PO menunggu persetujuan kedua dari Admin HO lain.' : 'PO disetujui.');
                 } elseif (input('action') === 'cancel') {
                     Purchasing::cancelPo($user, $po, input('reason'));
                     flash('success', 'PO dibatalkan.');

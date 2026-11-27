@@ -326,4 +326,39 @@ if ($path === '/app/platform/audit') {
     $appPage('platform-audit', 'Audit Log', compact('user', 'module', 'companies', 'logs', 'filter', 'pageNo', 'pages', 'total'));
 }
 
+// ---------------------------------------------------------------- System Health (server, backup, cron)
+if ($path === '/app/platform/health') {
+    $module = Modules::find('platform', 'health');
+    if ($method === 'POST' && input('action') === 'backup') {
+        $start = microtime(true);
+        try {
+            $b = System::backup((int) config('backup.keep', 14));
+            System::record('backup', 'ok', basename($b['file']) . ' · ' . number_format($b['bytes'] / 1048576, 1) . " MB · {$b['tables']} tabel · {$b['rows']} baris", $start);
+            Audit::log('platform.backup_created', null, (int) $user['id'], 'backup', basename($b['file']));
+            flash('success', 'Backup dibuat: ' . basename($b['file']) . ' (' . number_format($b['bytes'] / 1048576, 2, ',', '.') . ' MB).');
+        } catch (Throwable $ex) {
+            System::record('backup', 'error', $ex->getMessage(), $start);
+            flash('error', 'Backup gagal: ' . $ex->getMessage());
+        }
+        redirect('/app/platform/health');
+    }
+    // Unduh backup: hanya Super Admin, nama file divalidasi agar tidak keluar dari folder backup.
+    if (isset($_GET['download'])) {
+        $name = basename((string) $_GET['download']);
+        $file = System::backupDir() . '/' . $name;
+        if (!preg_match('/^[A-Za-z0-9_.-]+\.sql\.gz$/D', $name) || !is_file($file)) {
+            $appPage('not-found', 'Halaman Tidak Ditemukan', ['user' => $user, 'module' => $module], 404);
+        }
+        Audit::log('platform.backup_downloaded', null, (int) $user['id'], 'backup', $name);
+        header('Content-Type: application/gzip');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        header('Content-Length: ' . filesize($file));
+        readfile($file);
+        exit;
+    }
+    $checks = System::health();
+    $backups = System::backups();
+    $appPage('platform-health', 'System Health', compact('user', 'module', 'checks', 'backups'));
+}
+
 $appPage('not-found', 'Halaman Tidak Ditemukan', ['user' => $user, 'module' => null], 404);

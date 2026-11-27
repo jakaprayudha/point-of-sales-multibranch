@@ -99,6 +99,9 @@ foreach ($user['branches'] as $b) {
             </details>
             <?php endif; ?>
             <?php endif; ?>
+            <?php if ($user['company_id'] !== null): $unreadN = Notifications::unread((int) $user['id']); ?>
+            <a class="bell" href="/app/notifications" aria-label="Notifikasi<?= $unreadN ? ", $unreadN belum dibaca" : '' ?>"><?= icon('bell') ?><?php if ($unreadN): ?><span class="bell-count"><?= $unreadN > 99 ? '99+' : $unreadN ?></span><?php endif; ?></a>
+            <?php endif; ?>
             <details class="usermenu">
                 <summary>
                     <span class="avatar" aria-hidden="true"><?= e(initials($user['name'])) ?></span>
@@ -109,6 +112,7 @@ foreach ($user['branches'] as $b) {
                     <p><b><?= e($user['name']) ?></b><small><?= e((string) $user['username']) ?> · <?= e($user['email']) ?></small></p>
                     <span class="role-chip"><?= icon('shield') ?><?= e($roleName) ?></span>
                     <a class="menu-row" href="/app/account/password"><?= icon('lock') ?> Ganti password</a>
+                    <a class="menu-row" href="/app/account/security"><?= icon('shield') ?> Login 2 langkah</a>
                     <form method="post" action="/app/logout">
                         <?= csrf_field() ?>
                         <button type="submit" class="menu-row"><?= icon('logout') ?> Logout</button>

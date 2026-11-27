@@ -252,3 +252,60 @@ if ($path === '/app/admin/integrations') {
     $baseUrl = rtrim((string) config('base_url', ''), '/') ?: ((isset($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
     $appPage('integrations', $module['label'], compact('user', 'module', 'keys', 'stores', 'orders', 'newKey', 'importResult', 'canManage', 'baseUrl'));
 }
+
+// ---------------------------------------------------------------- Purchase Returns (retur ke supplier)
+if ($path === '/app/purchasing/returns' || preg_match('#^/app/purchasing/returns/(new|\d+)(/print)?$#', $path, $prm)) {
+    $sub = $prm[1] ?? null;
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('purchasing', 'returns', $sub === 'new' ? 'warehouse' : null);
+    if ($sub === 'new') {
+        if (!$canManage) {
+            $deny($user, $module);
+        }
+        $branch = Company::findBranch($companyId, (int) $user['branch']['id']);
+        $supplierId = (int) ($_REQUEST['supplier_id'] ?? 0);
+        $error = null;
+        if ($method === 'POST') {
+            try {
+                $r = Purchasing::createReturn($user, $branch, [
+                    'supplier_id' => $supplierId, 'rolls' => is_array($_POST['rolls'] ?? null) ? $_POST['rolls'] : [],
+                    'pcs' => is_array($_POST['pcs'] ?? null) ? $_POST['pcs'] : [], 'reason' => input('reason'), 'note' => input('note'),
+                    'settlement' => input('settlement'), 'refund_method' => input('refund_method'),
+                ]);
+                Audit::log('purchasing.return_created', $companyId, (int) $user['id'], 'purchase_return', (string) $r['id'], ['return_no' => $r['return_no'], 'total' => $r['total']]);
+                flash('success', "Retur {$r['return_no']} dicatat senilai " . rp($r['total']) . '. Stok sudah keluar dari gudang.');
+                redirect("/app/purchasing/returns/{$r['id']}");
+            } catch (PosError $ex) {
+                $error = $ex->getMessage();
+            }
+        }
+        $suppliers = Purchasing::suppliers($companyId, '', 'active');
+        $supplier = $supplierId ? Purchasing::findSupplier($companyId, $supplierId) : null;
+        $rolls = $supplier ? Purchasing::returnableRolls($companyId, (int) $branch['id'], $supplierId) : [];
+        $stmt = db()->prepare("SELECT v.id, v.sku, v.color_name, v.pattern, p.name AS product_name, b.qty FROM inventory_balances b JOIN product_variants v ON v.id = b.variant_id
+            JOIN products p ON p.id = v.product_id WHERE b.branch_id = ? AND b.qty > 0 AND p.sell_mode = 'unit' ORDER BY p.name");
+        $stmt->execute([$branch['id']]);
+        $pcsItems = $supplier ? $stmt->fetchAll() : [];
+        $openPayable = '0';
+        if ($supplier) {
+            $stmt = db()->prepare("SELECT COALESCE(SUM(amount - paid_amount), 0) FROM payables WHERE company_id = ? AND supplier_id = ? AND status = 'open'");
+            $stmt->execute([$companyId, $supplierId]);
+            $openPayable = (string) $stmt->fetchColumn();
+        }
+        $module = $module + ['crumb' => 'Retur baru'];
+        $appPage('purchase-return-form', 'Retur Pembelian Baru', compact('user', 'module', 'branch', 'suppliers', 'supplier', 'rolls', 'pcsItems', 'openPayable', 'error'), $error ? 422 : 200);
+    }
+    if ($sub !== null) {
+        $ret = Purchasing::findReturn($companyId, (int) $sub, $user['scope'] === 'company' ? null : array_map('intval', array_keys($user['branches'])));
+        if (!$ret) {
+            $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
+        }
+        if (!empty($prm[2])) {
+            render('app/purchase-return-print', ['title' => $ret['return_no']], ['ret' => $ret, 'cfg' => Settings::all($companyId)], 200, 'app/doc-layout');
+            exit;
+        }
+        $module = $module + ['crumb' => $ret['return_no']];
+        $appPage('purchase-return', $ret['return_no'], compact('user', 'module', 'ret'));
+    }
+    $returns = Purchasing::returns($companyId, $user['scope'] === 'company' && !$user['branch'] ? null : $scope);
+    $appPage('purchase-returns', $module['label'], compact('user', 'module', 'returns', 'canManage'));
+}

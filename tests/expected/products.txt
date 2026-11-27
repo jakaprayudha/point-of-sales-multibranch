@@ -1,0 +1,39 @@
+== KATEGORI ==
+1. katalog (data demo)                            200 8 produk
+2. tambah 'Kain Sintetis'                         303
+3. subkategori 'Polyester'                        303
+4. nama ganda                                     422 Nama kategori sudah dipakai
+5. sub dari subkategori (3 tingkat)               422 Pilih kategori utama sebagai induk
+6. jadikan induk yg punya anak sbg anak           422 punya subkategori, jadi tidak bisa dijadikan subkategori.
+7. nonaktifkan Polyester                          0
+== PRODUK ==
+8. form produk baru                               200
+9. simpan kosong                                  422  Kode 2–40,Nama produk wajib,Tambahkan minimal satu varian,
+10. produk baru + 2 varian + foto                 303 http://localhost:8099/app/products/catalog/9
+    tersimpan                                     PL-500 | Polyester Twill | lebar 150.0 | gsm 120.5 | length/m | foto ada
+    varian                                        PL-500-BLK 2001000000012 28000.00 - | PL-500-WHT PLW-0001 27000.00 A
+    check digit EAN otomatis                      valid
+    foto (tipe, ukuran diperkecil)                200 image/png 800x600
+    file foto di luar public_html                 1
+11. SKU sama dgn produk lain                      422  SKU KT-001-NVY sudah dipakai produk lain
+12. file palsu sebagai foto                       422  Foto harus berformat JPG, PNG, atau WebP.
+13. ubah harga, tambah & nonaktifkan varian       303 http://localhost:8099/app/products/catalog/9
+    hasil                                         PL-500-BLK=30000.00 | PL-500-WHT=27000.00 (nonaktif) | PL-500-MER=29000.00
+    audit perubahan harga                         {"to": "30000.00", "sku": "PL-500-BLK", "from": "28000.00"}
+    barcode lama tetap                            tetap
+14. ubah mode jual produk ber-stok                Terkunci karena produk sudah punya stok
+    ditolak                                       Mode jual tidak dapat diubah karena produk sudah punya stok atau transaksi. | mode: length
+15. hapus foto                                    kosong / file foto: 0
+16. foto produk tak dikenal                       404
+17. filter katalog per kategori induk             Polyester Twill
+18. halaman varian (stok kosong)                  200 PL-500-BLK PL-500-MER 
+== AKSES ADMIN CABANG ==
+19. katalog (lihat)                               200 tombol tambah: 0
+20. form produk baru                              403
+21. coba ubah nama produk                         Polyester Twill
+22. kategori: tambah                              0
+23. barcode (boleh cetak)                         200
+== LABEL ==
+24. cetak 3+2 label varian               200 5 label
+25. cetak 4 label roll (A4)               200 4 label
+26. cetak tanpa pilihan                           303 http://localhost:8099/app/products/barcode

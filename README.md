@@ -230,13 +230,31 @@ REST API (header `Authorization: Bearer jnr_…` atau `X-Api-Key`, 600 permintaa
 
 `.htaccess` meneruskan header Authorization ke PHP (dibutuhkan di PHP-FPM/CGI).
 
-## Pengujian dengan database terpisah
-Jangan menguji di database yang sedang dipakai. Buat `config/config.test.php` (salinan `config.php` dengan `dbname=joinner_pos_test`, `base_url` `http://localhost:8099`, dan `upload_dir` ke folder terpisah), lalu:
+## Penyempurnaan setelah Fase 6
+| Fitur | Keterangan |
+|---|---|
+| Retur pembelian (`/app/purchasing/returns`) | Roll rusak/salah kirim dan pcs dikembalikan ke supplier: stok keluar (ledger `purchase_return`, roll berstatus *Diretur*), nilai memotong hutang terbuka (FIFO) atau dicatat sebagai uang kembali. Nota retur untuk supplier. Tombol "Retur ke supplier" di detail GRN. |
+| System Health (`/app/platform/health`, Super Admin) | Cek PHP, ekstensi, HTTPS, debug, `app_key`, folder, migrasi, disk, email, cron; backup database sekarang dan unduh backup. |
+| Backup & cron | `php database/backup.php` (PHP murni, .sql.gz, rotasi `backup.keep`). `php database/cron.php` setiap hari: batalkan pesanan tanpa DP yang lewat batas ambil (System Settings), notifikasi harian, ringkasan email, bersihkan sesi/token/log/cache, lalu backup. |
+| Struk | Kertas 58/80 mm (System Settings), cetak langsung ke printer thermal Bluetooth (ESC/POS, Web Bluetooth), struk sementara saat POS offline, kirim struk lewat WhatsApp atau email, tautan struk publik bertanda tangan `/struk/{id}-{tanda tangan}`. |
+| Transfer potongan roll | Saat picking, isi "potong" untuk mengirim sebagian roll; potongan menjadi roll baru dengan jejak asal, ledger `roll_split` netral. Wave picking memotong roll terakhir agar kiriman pas. |
+| Sales Order + pelanggan | Pilih pelanggan terdaftar di form pesanan: harga kelompok/price list berlaku, dan saat diselesaikan di POS pelanggan ikut (tempo tersedia). |
+| QRIS dinamis | Midtrans (atau mode `fake` untuk uji/demo): QR bernominal tampil di POS, lunas otomatis lewat webhook bertanda tangan `/api/payments/midtrans` atau cek status; tombol Bayar aktif setelah lunas; tagihan tidak bisa dipakai dua kali. |
+| Login 2 langkah | TOTP (Google/Microsoft Authenticator, Authy) dengan kode cadangan; secret terenkripsi. Opsi wajib 2FA untuk pengguna kantor pusat (System Settings). |
+| Notifikasi | Lonceng di topbar: dokumen menunggu persetujuan, keputusan, transfer, selisih, konflik offline, stok menipis, piutang lewat jatuh tempo. Ringkasan email harian (bisa dimatikan per pengguna). |
+| PO dua tingkat | Approval Settings: PO di atas batas kedua butuh dua Admin HO berbeda (termasuk PO buatan HO). |
+| Biaya pendaratan & metode HPP | GRN dapat mencatat ongkir/bea: dibagi ke barang sesuai nilai, masuk harga roll dan HPP rata-rata, tidak menambah hutang supplier, dijurnal ke kas/bank. Metode HPP kain: rata-rata bergerak atau per roll (harga beli roll yang dipotong). |
+| Performa | Laporan dikelompokkan per ID (bukan banyak kolom teks), Dashboard HO di-cache 2 menit (`storage/cache`, tombol muat ulang). Uji 35 ribu penjualan: halaman terberat < 0,3 detik. |
+
+## Pengujian
+Semua uji memakai database terpisah dari `config/config.test.php` (salinan `config.php` dengan `dbname` berakhiran `_test`, `base_url` `http://localhost:8099`, `upload_dir` `storage/uploads-test`, `backup.dir` `storage/backups-test`, dan `payment.qris.provider` `fake`). Database utama tidak pernah disentuh.
 ```bash
-mysql -uroot -e "CREATE DATABASE joinner_pos_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-JOINNER_CONFIG=$PWD/config/config.test.php php database/migrate.php
-JOINNER_CONFIG=$PWD/config/config.test.php php -S localhost:8099 -t public_html public_html/index.php
+tests/run.sh                 # semua suite (±1 menit): server uji dinyalakan otomatis
+tests/run.sh pos phase7      # suite tertentu
+UPDATE_EXPECTED=1 tests/run.sh pos   # perbarui baseline setelah perubahan perilaku yang disengaja
+tests/bench.sh               # ukur waktu halaman berat (server uji harus jalan)
 ```
+Suite lama (`pos`, `sales`, `products`, `users`, `stock3`, `purch4`) dibandingkan dengan `tests/expected/`; suite `phase5`–`phase7` memeriksa sendiri (±370 pemeriksaan) di atas data transaksi demo 90 hari. Uji browser opsional (Chrome + `websocket-client`): `tests/browser/offline.py` (POS offline) dan `tests/browser/qris.py` (QRIS dinamis).
 
 ## Struktur
 | Folder | Isi | Akses web |
@@ -259,6 +277,8 @@ Butuh PHP 8.2+ dengan `pdo_mysql`, `mbstring`, dan `openssl`, Apache/LiteSpeed d
 4. Pasang SSL, lalu aktifkan redirect HTTPS di `public_html/.htaccess`.
 5. Buka `/app/register`, masukkan `setup_key`, dan daftarkan Super Admin.
 6. Uji "Lupa password" untuk memastikan email terkirim.
+7. cPanel › Cron Jobs: `0 2 * * * php /home/USER/joinner/database/cron.php --quiet` (tugas harian + backup).
+8. Buka **Platform › System Health** dan pastikan tidak ada masalah (merah).
 
 Situs harus berada di root domain atau subdomain, bukan di subfolder.
 

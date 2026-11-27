@@ -66,17 +66,23 @@ if ($isVendor) {
     // Pembanding bulan ini: hari yang sama di bulan lalu.
     $lmStart = date('Y-m-01', strtotime('first day of last month', $t));
     $lmEnd = min(date('Y-m-t', strtotime($lmStart)), date('Y-m-', strtotime($lmStart)) . date('d', $t));
-    $kToday = Reports::salesTotals($companyId, $storeIds, $todayD, $todayD);
-    // Pembanding adil: kemarin sampai jam yang sama dengan sekarang.
-    $kYest = Reports::salesTotals($companyId, $storeIds, $yest, $yest, date('Y-m-d H:i:s', $t - 86400));
-    $kMtd = Reports::salesTotals($companyId, $storeIds, $monthStart, $todayD);
-    $kLm = Reports::salesTotals($companyId, $storeIds, $lmStart, $lmEnd);
-    $kYtd = Reports::salesTotals($companyId, $storeIds, date('Y-01-01', $t), $todayD);
-    $gp = Reports::grossProfit($companyId, $storeIds, $monthStart, $todayD);
-    $stock = Stock::overview($companyId, $ids, [])['kpi'];
-    $trend = Reports::dailyNet($companyId, $storeIds, date('Y-m-d', $t - 29 * 86400), $todayD);
-    $byCat = Reports::topBreakdown($companyId, $storeIds, $monthStart, $todayD, 'category', 6);
-    $byBranch = Reports::topBreakdown($companyId, $storeIds, $monthStart, $todayD, 'branch', 8);
+    // Angka berat di-cache 2 menit per perusahaan & wilayah; ?fresh=1 menghitung ulang.
+    [$kpis, $cachedAt] = Cache::remember("dash:$companyId:$region:" . date('YmdH', $t), 120, function () use ($companyId, $storeIds, $ids, $todayD, $yest, $t, $monthStart, $lmStart, $lmEnd) {
+        return [
+            'kToday' => Reports::salesTotals($companyId, $storeIds, $todayD, $todayD),
+            // Pembanding adil: kemarin sampai jam yang sama dengan sekarang.
+            'kYest' => Reports::salesTotals($companyId, $storeIds, $yest, $yest, date('Y-m-d H:i:s', $t - 86400)),
+            'kMtd' => Reports::salesTotals($companyId, $storeIds, $monthStart, $todayD),
+            'kLm' => Reports::salesTotals($companyId, $storeIds, $lmStart, $lmEnd),
+            'kYtd' => Reports::salesTotals($companyId, $storeIds, date('Y-01-01', $t), $todayD),
+            'gp' => Reports::grossProfit($companyId, $storeIds, $monthStart, $todayD),
+            'stock' => Stock::overview($companyId, $ids, [])['kpi'],
+            'trend' => Reports::dailyNet($companyId, $storeIds, date('Y-m-d', $t - 29 * 86400), $todayD),
+            'byCat' => Reports::topBreakdown($companyId, $storeIds, $monthStart, $todayD, 'category', 6),
+            'byBranch' => Reports::topBreakdown($companyId, $storeIds, $monthStart, $todayD, 'branch', 8),
+        ];
+    }, isset($_GET['fresh']));
+    ['kToday' => $kToday, 'kYest' => $kYest, 'kMtd' => $kMtd, 'kLm' => $kLm, 'kYtd' => $kYtd, 'gp' => $gp, 'stock' => $stock, 'trend' => $trend, 'byCat' => $byCat, 'byBranch' => $byBranch] = $kpis;
     $targetsMtd = Reports::targetsFor($companyId, $monthStart, $todayD);
     $codeToId = [];
     foreach ($user['branches'] as $bid => $b) {
@@ -149,6 +155,7 @@ $all = Modules::all();
                 <?php foreach (array_keys($regions) as $r): ?><option value="<?= e($r) ?>"<?= $region === $r ? ' selected' : '' ?>><?= e($r) ?></option><?php endforeach; ?></select>
         </form>
         <?php endif; ?>
+        <a class="btn btn-ghost btn-sm" href="/app/dashboard?<?= e(http_build_query(array_filter(['region' => $region, 'fresh' => 1]))) ?>" title="Hitung ulang sekarang">Diperbarui <?= e(date('H.i', $cachedAt)) ?> ↻</a>
         <?php if (Auth::can('reports.sales.view')): ?><a class="btn btn-ghost" href="/app/reports/sales"><?= icon('chart') ?> Laporan</a><?php endif; ?>
     </div>
     <?php endif; ?>

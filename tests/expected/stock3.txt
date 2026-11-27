@@ -1,0 +1,60 @@
+== SUPPLIER & PO ==
+1. supplier (HO)                                  303
+2. kode supplier ganda                            422
+3. PO gudang (di bawah batas)                        total / status                                 3040000.00 + 334400.00 = 3374400.00 / approved
+4. PO besar (25 jt) → approval                  pending_approval
+5. gudang setujui PO sendiri                      PO di atas batas disetujui oleh kantor pusat. | pending_approval
+6. HO setujui                                     approved
+7. GRN dari PO pending? (PO2 batal)               cancelled
+== GRN ==
+8. GRN parsial (2 roll baik + 1 rusak)            GRN/GDG-PUSAT/YYMM/0001 diposting: 3 roll baru masuk stok. Lanjutkan putaway ke lokasi simpan.
+   roll baru                                      RL-GDG-PUSAT-YYMM0001=50.250 available, RL-GDG-PUSAT-YYMM0002=48.000 available, RL-GDG-PUSAT-YYMM0003=3.000 damaged
+   PO diterima / status                           98.250,300.000 / partial
+   hutang (baik × harga net × PPN)              3086078.00 jatuh tempo 2026-12-27 vs 3086078
+   HPP rata-rata NVY                              25000.00 / last 25000.00
+   stok BTK GDG (1000+300)                        1300.000
+9. terima melebihi sisa PO + 5%                   Baris 1 (KT-001-NVY): diterima 10,00 m, melebihi sisa PO 1,75 m (toleransi 5%).
+10. GRN tanpa PO (tanpa supplier)                 GRN/GDG-PUSAT/YYMM/0002 po=- hutang=0
+11. Admin Cabang buka form GRN                    403
+    konsistensi ledger                            roll≠ledger: 0, pcs≠ledger: 0
+== PUTAWAY ==
+12. putaway RL-GDG-PUSAT-YYMM0001 → A-01-02     A-01-02 / event 1
+13. roll lokasi lain                              Roll RL-BDG-01-0001 tidak ditemukan di lokasi ini.
+== TRANSFER GDG → BDG ==
+14. cabang minta 60 m + 50 pcs                    TRF/GDG-PUSAT/YYMM/0001 submitted
+15. cabang setujui sendiri                        Persetujuan dilakukan oleh lokasi asal atau kantor pusat.
+16. gudang setujui                                approved
+17. picking pcs melebihi stok                     Stok AK-018-NAT di lokasi asal hanya 1.300 pcs.
+18. picking 2 roll FIFO + 50 pcs                  picked / roll: reserved,reserved / dikirim 98.500 m
+19. reservasi tampil                              200 3 baris
+20. dispatch                                      dispatched / roll in_transit,in_transit / BTK GDG 1250.000
+21. in-transit (cabang)                           200 2 baris
+22. stok BDG belum bertambah                      0
+23. cetak surat jalan                             200 1
+24. terima tanpa alasan selisih                   Tulis alasan selisih untuk KT-001-NVY.
+25. terima dengan selisih + alasan                discrepancy / roll di BDG: 49.500 partial,48.500 available / BTK BDG 248.000
+26. cabang tutup selisih                          Selisih transfer disetujui oleh kantor pusat.
+27. HO setujui selisih                            received
+    konsistensi ledger                            roll≠ledger: 0, pcs≠ledger: 0
+28. roll transfer bisa dijual di BDG              ['RL-GDG-PUSAT-0009', 'RL-GDG-PUSAT-0010']
+29. batal transfer setelah picking                cancelled / roll available transfer=-
+== OPNAME DI BDG ==
+30. buat opname partial tanpa kategori            Pilih kategori untuk partial count.
+31. buat opname full                              OPN/BDG-01/YYMM/0001 counting 33 baris
+32. opname kedua di lokasi sama                   Masih ada opname yang belum selesai di lokasi ini. Selesaikan atau batalkan terlebih dahulu.
+33. ajukan tanpa alasan                           Tulis alasan selisih untuk AK-018-NAT.
+34. ajukan dengan alasan                          submitted
+35. cabang posting sendiri                        Posting penyesuaian opname disetujui oleh kantor pusat. | submitted
+36. HO posting                                    posted / roll 47.500 (sistem 48.500) / BTK 248.000 → 250.000
+    ledger opname                                 pcs 2.000,m -1.000
+== AKSI ROLL ==
+37. tandai rusak tanpa alasan                     Tulis alasan perubahan status.
+38. karantina → lepas                           quarantine → available
+39. koreksi panjang                               47.500 partial
+40. write-off                                     0.000 empty
+41. koreksi pcs (ledger)                          1500.000
+    konsistensi ledger                            roll≠ledger: 0, pcs≠ledger: 0
+== OVERVIEW ==
+42. stok minimum BTK di GDG                       3 baris low · saran: saran isi 1.500 pcs
+43. kartu stok NVY GDG                            3 transfer keluar, 4 penerimaan
+44. HO overview semua lokasi                      Rp 17.467.500

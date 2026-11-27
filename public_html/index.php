@@ -27,9 +27,28 @@ $pages = [
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+// Webhook payment gateway (Midtrans): tanda tangan diverifikasi, tanpa sesi.
+if ($path === '/api/payments/midtrans') {
+    $ok = ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && Payments::webhook(json_decode((string) file_get_contents('php://input'), true) ?: []);
+    json_response(['ok' => $ok], $ok ? 200 : 403);
+}
+
 // REST API kanal online (kunci API, tanpa sesi).
 if (str_starts_with($path, '/api/v1/')) {
     require __DIR__ . '/../app/routes/api.php';
+    exit;
+}
+
+// Struk publik untuk pelanggan (tautan bertanda tangan dari WhatsApp/email).
+if (preg_match('#^/struk/(\d+)-([a-f0-9]{20})$#', $path, $sm)) {
+    header('Cache-Control: private, no-store');
+    header('X-Robots-Tag: noindex');
+    $sale = hash_equals(Receipt::signature((int) $sm[1]), $sm[2]) ? Pos::findSale(0, (int) $sm[1], null, true) : null;
+    if (!$sale || $sale['status'] !== 'completed') {
+        render('404', ['title' => 'Struk tidak ditemukan — Joinner POS', 'description' => '', 'path' => $path, 'noindex' => true], [], 404);
+        exit;
+    }
+    render('app/receipt', ['title' => 'Struk ' . $sale['sale_no'], 'paper' => '80'], ['sale' => $sale, 'public' => true], 200, 'app/receipt-layout');
     exit;
 }
 

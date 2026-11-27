@@ -12,3 +12,6 @@ storage/logs/*
 storage/uploads/*
 !storage/uploads/.gitkeep
 .DS_Store
+
+# Berkas kerja uji (cookie, snapshot DB, log)
+tests/.work/

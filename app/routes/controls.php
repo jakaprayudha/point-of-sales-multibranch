@@ -58,6 +58,39 @@ if ($path === '/app/admin/approvals') {
     $appPage('approvals', 'Approval Settings', compact('user', 'module', 'values', 'errors', 'roles', 'pending', 'canManage'), $errors ? 422 : 200);
 }
 
+// ---------------------------------------------------------------- Notifikasi
+if ($path === '/app/notifications' || preg_match('#^/app/notifications/(\d+)$#', $path, $nm)) {
+    $user = $requireAuth();
+    $uid = (int) $user['id'];
+    if (isset($nm[1])) {
+        // Buka notifikasi: tandai dibaca lalu menuju dokumennya.
+        $stmt = db()->prepare('SELECT * FROM notifications WHERE id = ? AND user_id = ?');
+        $stmt->execute([(int) $nm[1], $uid]);
+        $n = $stmt->fetch();
+        if ($n) {
+            db()->prepare('UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ?')->execute([now(), $n['id']]);
+        }
+        redirect($n && $n['url'] && str_starts_with($n['url'], '/app/') ? $n['url'] : '/app/notifications');
+    }
+    if ($method === 'POST') {
+        if (input('action') === 'read_all') {
+            db()->prepare('UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL')->execute([now(), $uid]);
+            flash('success', 'Semua notifikasi ditandai dibaca.');
+        } elseif (input('action') === 'email') {
+            db()->prepare('UPDATE users SET notify_email = ? WHERE id = ?')->execute([input('notify_email') === '1' ? 1 : 0, $uid]);
+            flash('success', 'Pengaturan email notifikasi disimpan.');
+        }
+        redirect('/app/notifications');
+    }
+    $stmt = db()->prepare('SELECT * FROM notifications WHERE user_id = ? ORDER BY read_at IS NULL DESC, id DESC LIMIT 100');
+    $stmt->execute([$uid]);
+    $items = $stmt->fetchAll();
+    $stmt = db()->prepare('SELECT notify_email FROM users WHERE id = ?');
+    $stmt->execute([$uid]);
+    $notifyEmail = (bool) $stmt->fetchColumn();
+    $appPage('notifications', 'Notifikasi', ['user' => $user, 'module' => ['groupLabel' => 'Akun', 'label' => 'Notifikasi'], 'items' => $items, 'notifyEmail' => $notifyEmail]);
+}
+
 // ---------------------------------------------------------------- Audit Trail
 if ($path === '/app/admin/audit') {
     [$user, $module, $companyId] = $opsContext('admin', 'audit');

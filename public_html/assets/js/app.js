@@ -90,12 +90,24 @@
         }, true);
     });
 
+    // Kirim struk lewat WhatsApp: nomor lokal 08… diubah ke 628….
+    var waPhone = document.getElementById('wa-phone'), waSend = document.getElementById('wa-send');
+    if (waPhone && waSend) {
+        var waUpdate = function () {
+            var d = waPhone.value.replace(/\D/g, '');
+            if (d.charAt(0) === '0') d = '62' + d.slice(1);
+            waSend.href = 'https://wa.me/' + d + '?text=' + encodeURIComponent(waSend.dataset.text);
+        };
+        waPhone.addEventListener('input', waUpdate);
+        waUpdate();
+    }
+
     // Tombol salin (kunci API).
     document.querySelectorAll('[data-copy]').forEach(function (b) {
         b.addEventListener('click', function () {
             var el = document.querySelector(b.getAttribute('data-copy'));
             if (!el || !navigator.clipboard) return;
-            navigator.clipboard.writeText(el.textContent.trim()).then(function () { b.textContent = 'Tersalin'; });
+            navigator.clipboard.writeText((el.innerText || el.textContent).trim()).then(function () { b.textContent = 'Tersalin'; });
         });
     });
 

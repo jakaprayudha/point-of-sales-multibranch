@@ -67,7 +67,7 @@ $outstanding = array_reduce($open, fn ($c, $p) => bcadd($c, bcsub($p['amount'], 
         <?php if ($ap['payments']): ?>
         <p class="form-section">Pembayaran</p>
         <ul class="doc-list">
-            <?php foreach ($ap['payments'] as $p): ?><li><span class="mono"><?= e($p['payment_no']) ?><small><?= e(format_datetime($p['created_at'])) ?> · <?= e(Purchasing::PAY_METHODS[$p['method']] ?? $p['method']) ?><?= $p['reference'] ? ' · ' . e($p['reference']) : '' ?></small></span><b><?= rp($p['amount']) ?></b></li><?php endforeach; ?>
+            <?php foreach ($ap['payments'] as $p): ?><li><span class="mono"><?= e($p['payment_no']) ?><small><?= e(format_datetime($p['created_at'])) ?> · <?= e(Purchasing::PAY_LABELS[$p['method']] ?? $p['method']) ?><?= $p['reference'] ? ' · ' . e($p['reference']) : '' ?></small></span><b><?= rp($p['amount']) ?></b></li><?php endforeach; ?>
         </ul>
         <?php endif; ?>
         <?php if ($canManage): ?>

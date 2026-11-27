@@ -390,7 +390,8 @@ if ($path === '/app/warehouse/receiving' || preg_match('#^/app/warehouse/receivi
             // Baris PO yang tidak diisi diabaikan (penerimaan parsial).
             $lines = array_values(array_filter($lines, fn ($l) => $l['rolls'] || trim($l['qty']) !== '' && $l['qty'] !== '0' || trim($l['damaged_qty']) !== '' && $l['damaged_qty'] !== '0'));
             try {
-                $r = Purchasing::receive($user, $branch, ['po_id' => $poId, 'supplier_id' => (int) input('supplier_id'), 'supplier_ref' => input('supplier_ref'), 'note' => input('note'), 'lines' => $lines]);
+                $r = Purchasing::receive($user, $branch, ['po_id' => $poId, 'supplier_id' => (int) input('supplier_id'), 'supplier_ref' => input('supplier_ref'), 'note' => input('note'), 'lines' => $lines,
+                    'landed_cost' => input('landed_cost'), 'landed_method' => input('landed_method')]);
                 Audit::log('warehouse.grn_posted', $companyId, (int) $user['id'], 'grn', (string) $r['grn_id'], ['grn_no' => $r['grn_no'], 'po_id' => $poId ?: null, 'value' => $r['value']]);
                 flash('success', "{$r['grn_no']} diposting" . ($r['rolls'] ? ": {$r['rolls']} roll baru masuk stok" : '') . '. Lanjutkan putaway ke lokasi simpan.');
                 redirect('/app/warehouse/receiving/' . $r['grn_id']);
@@ -521,7 +522,8 @@ if (preg_match('#^/app/transfers/requests/(new|\d+)(/print)?$#', $path, $tm)) {
                 case 'approve': Transfer::approve($user, $id); $msg = 'Transfer disetujui. Lanjutkan picking di lokasi asal.'; break;
                 case 'reject': Transfer::reject($user, $id, input('reason')); $msg = 'Transfer ditolak.'; break;
                 case 'pick':
-                    $r = Transfer::pick($user, $id, is_array($_POST['rolls'] ?? null) ? $_POST['rolls'] : [], is_array($_POST['pcs'] ?? null) ? $_POST['pcs'] : []);
+                    $r = Transfer::pick($user, $id, is_array($_POST['rolls'] ?? null) ? $_POST['rolls'] : [], is_array($_POST['pcs'] ?? null) ? $_POST['pcs'] : [],
+                        is_array($_POST['cut'] ?? null) ? $_POST['cut'] : []);
                     $msg = "Picking selesai ({$r['rolls']} roll). Barang siap dikirim; roll terpilih tidak dapat dijual.";
                     break;
                 case 'dispatch': Transfer::dispatch($user, $id, input('shipping_ref')); $msg = 'Barang dikirim. Stok tercatat dalam perjalanan sampai diterima lokasi tujuan.'; break;

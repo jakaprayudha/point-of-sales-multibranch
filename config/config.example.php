@@ -50,4 +50,18 @@ return [
     // Selama masih kosong, pendaftaran tidak dapat dilakukan. Setelah Super Admin terdaftar,
     // halaman register tertutup otomatis.
     'setup_key' => '',
+
+    // QRIS dinamis lewat payment gateway. provider: '' (nonaktif), 'midtrans', atau 'fake' (mode uji tanpa akun).
+    // Midtrans: isi server_key (Sandbox: SB-Mid-server-…), set production true saat live, dan arahkan
+    // Payment Notification URL di dashboard Midtrans ke https://domainanda.com/api/payments/midtrans
+    'payment' => [
+        'qris' => ['provider' => '', 'server_key' => '', 'production' => false, 'acquirer' => 'gopay'],
+    ],
+
+    // Backup database (php database/backup.php atau cron harian). Kosongkan dir untuk storage/backups.
+    'backup' => [
+        'enabled' => true,
+        'dir' => '',
+        'keep' => 14,    // jumlah file backup terakhir yang disimpan
+    ],
 ];

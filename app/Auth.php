@@ -358,6 +358,9 @@ final class Audit
         'auth.password_reset_requested' => 'Minta reset password',
         'auth.password_reset' => 'Reset password',
         'auth.password_changed' => 'Ganti password',
+        'auth.2fa_enabled' => 'Login 2 langkah diaktifkan',
+        'auth.2fa_disabled' => 'Login 2 langkah dinonaktifkan',
+        'auth.2fa_recovery_regenerated' => 'Kode cadangan 2FA dibuat ulang',
         'platform.super_admin_created_cli' => 'Super Admin dibuat (server)',
         'platform.company_created' => 'Perusahaan dibuat',
         'platform.company_activated' => 'Perusahaan diaktifkan',
@@ -438,6 +441,10 @@ final class Audit
         'sales.offline_conflict' => 'Konflik transaksi offline',
         'sales.offline_resolved' => 'Konflik offline diselesaikan',
         'sales.orders_imported' => 'Pesanan marketplace diimpor',
+        'purchasing.return_created' => 'Retur pembelian dibuat',
+        'sales.receipt_emailed' => 'Struk dikirim via email',
+        'platform.backup_created' => 'Backup database dibuat',
+        'platform.backup_downloaded' => 'Backup database diunduh',
         'warehouse.bins_updated' => 'Lokasi rak diubah',
         'company.accounts_updated' => 'Pemetaan akun diubah',
         'company.api_key_created' => 'Kunci API dibuat',
@@ -478,6 +485,14 @@ final class Audit
                 ]);
         } catch (PDOException $ex) {
             error_log('Audit log gagal: ' . $ex->getMessage());
+        }
+        // Notifikasi untuk pihak yang perlu bertindak; kegagalan tidak boleh menggagalkan aksi utama.
+        try {
+            if (class_exists('Notifications', false)) {
+                Notifications::fromAudit($action, $companyId, $userId, $entityType, $entityId, $meta);
+            }
+        } catch (Throwable $ex) {
+            error_log('Notifikasi gagal: ' . $ex->getMessage());
         }
     }
 }

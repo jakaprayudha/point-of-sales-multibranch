@@ -7,7 +7,7 @@ $hasDp = (float) $order['dp_amount'] > 0; ?>
     <div>
         <p class="eyebrow"><a href="/app/sales/orders">← Sales Orders</a></p>
         <h1 class="mono-title"><?= e($order['order_no']) ?></h1>
-        <p class="muted"><?= e($order['customer_name']) ?><?= $order['customer_phone'] ? ' · ' . e($order['customer_phone']) : '' ?> · <?= e($order['branch_name']) ?> · dibuat <?= e(format_datetime($order['created_at'])) ?> oleh <?= e($order['created_by_name']) ?></p>
+        <p class="muted"><?= !empty($order['customer_id']) ? '<a href="/app/customers/list/' . (int) $order['customer_id'] . '">' . e($order['customer_name']) . '</a>' : e($order['customer_name']) ?><?= $order['customer_phone'] ? ' · ' . e($order['customer_phone']) : '' ?> · <?= e($order['branch_name']) ?> · dibuat <?= e(format_datetime($order['created_at'])) ?> oleh <?= e($order['created_by_name']) ?></p>
     </div>
     <?php if ($order['status'] === 'open' && $inBranch && Auth::can('sales.pos.manage')): ?>
     <div class="title-actions"><a class="btn btn-primary" href="/app/sales/pos?order=<?= (int) $order['id'] ?>"><?= icon('scan') ?> Proses di POS</a></div>

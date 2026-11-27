@@ -43,7 +43,7 @@ $timeline = [
 <!-- Picking: pilih roll (FIFO tercentang otomatis) dan jumlah pcs -->
 <form method="post" action="<?= $action ?>" class="panel" novalidate>
     <?= csrf_field() ?><input type="hidden" name="action" value="pick">
-    <div class="panel-head"><h2>Picking di <?= e($t['from_name']) ?></h2><span class="muted small">Roll terlama dicentang lebih dulu (FIFO). Ubah pilihan bila perlu.</span></div>
+    <div class="panel-head"><h2>Picking di <?= e($t['from_name']) ?></h2><span class="muted small">Roll terlama dicentang lebih dulu (FIFO). Isi "potong" untuk mengirim sebagian roll; potongan menjadi roll baru.</span></div>
     <?php foreach ($t['lines'] as $l): $lid = (int) $l['id']; $picked = array_map(fn ($r) => (int) $r['roll_id'], $l['rolls']); ?>
     <div class="pick-line">
         <div class="pick-head"><span class="sw" style="background:<?= e($l['color_hex'] ?: '#ccc') ?>"></span><b><?= e(variant_label($l)) ?></b> <small class="mono muted"><?= e($l['sku']) ?></small>
@@ -64,7 +64,8 @@ $timeline = [
             <div class="pick-rolls" data-pick-sum data-need="<?= e($l['requested_qty']) ?>">
                 <?php foreach ($rolls as $r): $on = in_array((int) $r['id'], $picked ?: $auto, true); ?>
                 <label class="pick-roll"><input type="checkbox" name="rolls[<?= $lid ?>][]" value="<?= (int) $r['id'] ?>" data-len="<?= e($r['remaining_length']) ?>"<?= $on ? ' checked' : '' ?>>
-                    <span class="mono"><?= e($r['roll_code']) ?></span><b><?= Num::length($r['remaining_length']) ?> m</b><small><?= e($r['batch'] ?? '') ?><?= $r['bin_location'] ? ' · ' . e($r['bin_location']) : '' ?> · <?= e(format_date($r['received_at'])) ?></small></label>
+                    <span class="mono"><?= e($r['roll_code']) ?></span><b><?= Num::length($r['remaining_length']) ?> m</b><small><?= e($r['batch'] ?? '') ?><?= $r['bin_location'] ? ' · ' . e($r['bin_location']) : '' ?> · <?= e(format_date($r['received_at'])) ?></small>
+                    <span class="pick-cut">potong <input name="cut[<?= $lid ?>][<?= (int) $r['id'] ?>]" inputmode="decimal" placeholder="utuh" aria-label="Potong roll <?= e($r['roll_code']) ?> (meter)"> m</span></label>
                 <?php endforeach; ?>
                 <p class="small muted">Dipilih: <b data-pick-total>0</b> m dari diminta <?= Num::length($l['requested_qty']) ?> m</p>
             </div>
@@ -167,10 +168,15 @@ document.querySelectorAll('[data-pick-sum]').forEach(function (box) {
     var out = box.querySelector('[data-pick-total]');
     function sum() {
         var t = 0;
-        box.querySelectorAll('input:checked').forEach(function (c) { t += parseFloat(c.dataset.len) || 0; });
+        box.querySelectorAll('input[type=checkbox]:checked').forEach(function (c) {
+            var cut = c.closest('.pick-roll').querySelector('.pick-cut input');
+            var v = cut && cut.value.trim() !== '' ? parseFloat(cut.value.replace(',', '.')) : NaN;
+            t += !isNaN(v) && v > 0 && v < parseFloat(c.dataset.len) ? v : (parseFloat(c.dataset.len) || 0);
+        });
         out.textContent = t.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 3 });
     }
     box.addEventListener('change', sum);
+    box.addEventListener('input', sum);
     sum();
 });
 </script>

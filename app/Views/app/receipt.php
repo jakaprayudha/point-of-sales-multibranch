@@ -37,7 +37,11 @@
     <?php if ($cfg['receipt_footer'] !== ''): ?><p class="center"><?= e($cfg['receipt_footer']) ?></p><?php endif; ?>
     <p class="center muted">Kain yang sudah dipotong mengikuti kebijakan retur toko.</p>
 </div>
+<?php if (empty($public)): ?>
 <div class="actions">
     <button type="button" onclick="window.print()">Cetak</button>
+    <button type="button" id="bt-print" data-url="/app/sales/receipt/<?= (int) $sale['id'] ?>/escpos">Printer Bluetooth</button>
     <a href="/app/sales/history/<?= (int) $sale['id'] ?>">Detail</a>
 </div>
+<p class="bt-msg" id="bt-msg" role="status"></p>
+<?php endif; ?>

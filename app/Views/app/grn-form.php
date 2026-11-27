@@ -37,6 +37,11 @@ $val = function (string $key, int $i, string $default = '') use ($oldLines): str
             <?= form_field('supplier_ref', 'No. surat jalan supplier', 'text', (string) ($old['supplier_ref'] ?? ''), null, ['maxlength' => 60]) ?>
             <?= form_field('note', 'Catatan / kondisi barang', 'text', (string) ($old['note'] ?? ''), null, ['maxlength' => 255]) ?>
         </div>
+        <div class="field-row three">
+            <?= form_field('landed_cost', 'Biaya tambahan: ongkir, bea (Rp)', 'text', (string) ($old['landed_cost'] ?? ''), null, ['inputmode' => 'numeric', 'maxlength' => 15, 'placeholder' => '0'], 'Dibagi ke barang sesuai nilai dan masuk HPP; tidak menambah hutang supplier.') ?>
+            <div class="field"><label for="f_landed_method">Dibayar dengan</label>
+                <select id="f_landed_method" name="landed_method"><?php foreach (Purchasing::PAY_METHODS as $k => $l): ?><option value="<?= $k ?>"<?= ($old['landed_method'] ?? 'transfer') === $k ? ' selected' : '' ?>><?= e($l) ?></option><?php endforeach; ?></select></div>
+        </div>
     </section>
 
     <section class="panel doc-lines" data-doc-lines data-mode="grn" data-branch="<?= (int) $branch['id'] ?>">

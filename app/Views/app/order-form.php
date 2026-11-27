@@ -24,6 +24,10 @@
     </section>
     <section class="panel">
         <div class="panel-head"><h2>Pelanggan</h2></div>
+        <div class="field cust-field"><label for="of-cust">Pelanggan terdaftar (opsional)</label>
+            <input id="of-cust" autocomplete="off" placeholder="Cari nama, kode, atau telepon" role="combobox" aria-expanded="false" aria-controls="of-cust-results">
+            <div class="cust-results" id="of-cust-results" hidden role="listbox"></div>
+            <div class="cust-chip" id="of-cust-chip" hidden></div></div>
         <div class="field"><label for="of-name">Nama pelanggan</label><input id="of-name" maxlength="120" required></div>
         <div class="field"><label for="of-phone">Telepon / WhatsApp (opsional)</label><input id="of-phone" type="tel" maxlength="30"></div>
         <div class="field"><label for="of-due">Tanggal ambil (opsional)</label><input id="of-due" type="date" min="<?= date('Y-m-d') ?>"></div>

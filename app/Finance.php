@@ -15,7 +15,11 @@ final class Finance
         string $allocTable, string $docCol, string $targetCol): array
     {
         $pdo = db();
-        $pdo->beginTransaction();
+        // Bisa dipanggil di dalam transaksi lain (misalnya retur pembelian): ikut transaksi itu.
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->beginTransaction();
+        }
         try {
             $stmt = $pdo->prepare("SELECT id, amount, paid_amount FROM $table WHERE company_id = ? AND $partyCol = ? AND status = 'open' ORDER BY due_date, id FOR UPDATE");
             $stmt->execute([$companyId, $partyId]);
@@ -44,10 +48,14 @@ final class Finance
                 $left = bcsub($left, $take, 2);
                 $n++;
             }
-            $pdo->commit();
+            if ($own) {
+                $pdo->commit();
+            }
             return ['id' => $docId, 'allocated' => $n, 'amount' => $amount];
         } catch (Throwable $ex) {
-            $pdo->rollBack();
+            if ($own) {
+                $pdo->rollBack();
+            }
             throw $ex;
         }
     }

@@ -12,6 +12,10 @@ $GLOBALS['config'] = require $configFile;
 error_reporting(E_ALL);
 ini_set('display_errors', $GLOBALS['config']['debug'] ? '1' : '0');
 ini_set('log_errors', '1');
+// Log error aplikasi di storage/logs (di luar public_html), bukan log bersama milik hosting.
+if (is_dir(__DIR__ . '/../storage/logs') && is_writable(__DIR__ . '/../storage/logs')) {
+    ini_set('error_log', __DIR__ . '/../storage/logs/php-error.log');
+}
 date_default_timezone_set('Asia/Jakarta');
 
 require __DIR__ . '/helpers.php';
@@ -43,4 +47,10 @@ require __DIR__ . '/Warehouse.php';
 require __DIR__ . '/Forecast.php';
 require __DIR__ . '/Journal.php';
 require __DIR__ . '/Integrations.php';
+require __DIR__ . '/System.php';
+require __DIR__ . '/Receipt.php';
+require __DIR__ . '/Payments.php';
+require __DIR__ . '/Totp.php';
+require __DIR__ . '/Notifications.php';
+require __DIR__ . '/Cache.php';
 require __DIR__ . '/view_helpers.php';

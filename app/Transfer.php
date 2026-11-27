@@ -240,7 +240,11 @@ final class Transfer
      * Picking: $rolls [line_id => [roll_id, ...]] untuk kain, $pcs [line_id => qty] untuk satuan.
      * Roll terpilih berstatus "reserved" sehingga tidak dapat dijual. Picking ulang mengganti pilihan sebelumnya.
      */
-    public static function pick(array $user, int $id, array $rolls, array $pcs): array
+    /**
+     * $cuts [line_id => [roll_id => meter]]: roll dipotong; potongan menjadi roll baru (anak) yang dikirim,
+     * sisa tetap di roll induk. Ledger: roll_split −potong di induk dan +potong di anak (netral).
+     */
+    public static function pick(array $user, int $id, array $rolls, array $pcs, array $cuts = []): array
     {
         $companyId = (int) $user['company_id'];
         $pdo = db();
@@ -275,6 +279,17 @@ final class Transfer
                         if (bccomp(Pos::reservedOnRoll($rollId), '0', 3) > 0) {
                             throw new PosError("Roll {$roll['roll_code']} direservasi pesanan pelanggan.");
                         }
+                        $cutRaw = trim(str_replace(',', '.', (string) ($cuts[$lineId][$rollId] ?? '')));
+                        if ($cutRaw !== '') {
+                            $cut = Num::parse($cutRaw, 3);
+                            if ($cut === null || Num::isZero($cut)) {
+                                throw new PosError("Panjang potong roll {$roll['roll_code']} tidak valid.");
+                            }
+                            if (bccomp($cut, $roll['remaining_length'], 3) < 0) {
+                                $roll = self::splitRoll($roll, $cut, (int) $t['from_branch_id'], (int) $user['id'], $t['transfer_no']);
+                                $rollId = (int) $roll['id'];
+                            }
+                        }
                         $pdo->prepare("UPDATE rolls SET status = 'reserved', transfer_id = ?, updated_at = ? WHERE id = ?")->execute([$id, now(), $rollId]);
                         $pdo->prepare('INSERT INTO transfer_line_rolls (transfer_line_id, roll_id, sent_length) VALUES (?, ?, ?)')->execute([$lineId, $rollId, $roll['remaining_length']]);
                         Stock::rollEvent($rollId, 'status', $roll['status'], 'reserved', "Picking transfer {$t['transfer_no']}", (int) $user['id']);
@@ -307,6 +322,31 @@ final class Transfer
             $pdo->rollBack();
             throw $ex;
         }
+    }
+
+    /** Potong roll: buat roll anak sepanjang $cut dari roll induk (dipanggil di dalam transaksi). @return array roll anak */
+    private static function splitRoll(array $parent, string $cut, int $branchId, int $userId, string $ref): array
+    {
+        $pdo = db();
+        $companyId = (int) $parent['company_id'];
+        $branch = Company::findBranch($companyId, $branchId);
+        $code = Stock::nextRollCode($companyId, $branch['code']);
+        $now = now();
+        $pdo->prepare('INSERT INTO rolls (company_id, variant_id, branch_id, roll_code, batch, supplier_id, grn_id, unit_cost, bin_location, initial_length, remaining_length,
+                status, note, received_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'available\', ?, ?, ?, ?)')
+            ->execute([$companyId, $parent['variant_id'], $branchId, $code, $parent['batch'], $parent['supplier_id'], $parent['grn_id'], $parent['unit_cost'],
+                $parent['bin_location'], $cut, $cut, "Potongan dari {$parent['roll_code']}", $parent['received_at'], $now, $now]);
+        $childId = (int) $pdo->lastInsertId();
+        $left = bcsub($parent['remaining_length'], $cut, 3);
+        $pdo->prepare('UPDATE rolls SET remaining_length = ?, status = ?, updated_at = ? WHERE id = ?')
+            ->execute([$left, Pos::rollStatus($left, $parent['initial_length']), $now, $parent['id']]);
+        Stock::move($companyId, $branchId, (int) $parent['variant_id'], (int) $parent['id'], 'roll_split', '-' . $cut, 'm', 'roll', $childId, $userId, "Dipotong untuk $ref → $code");
+        Stock::move($companyId, $branchId, (int) $parent['variant_id'], $childId, 'roll_split', $cut, 'm', 'roll', (int) $parent['id'], $userId, "Potongan dari {$parent['roll_code']} untuk $ref");
+        Stock::rollEvent((int) $parent['id'], 'split', $parent['remaining_length'], $left, "Dipotong " . Num::length($cut) . " m menjadi $code ($ref)", $userId);
+        Stock::rollEvent($childId, 'split', null, $cut, "Potongan dari {$parent['roll_code']} ($ref)", $userId);
+        $stmt = $pdo->prepare('SELECT * FROM rolls WHERE id = ? FOR UPDATE');
+        $stmt->execute([$childId]);
+        return $stmt->fetch();
     }
 
     /** Lepas roll yang sudah dipilih (picking ulang / batal). Dipanggil di dalam transaksi. */

@@ -65,6 +65,7 @@
         $('of-results').hidden = true;
         $('of-q').value = '';
         render();
+        if (customer) reprice();
         var inputs = document.querySelectorAll('#of-lines input[data-qty]');
         if (inputs.length) { inputs[inputs.length - 1].focus(); inputs[inputs.length - 1].select(); }
     });
@@ -109,6 +110,65 @@
         if (b) { lines.splice(+b.dataset.remove, 1); render(); }
     });
 
+    // Pelanggan terdaftar: harga kelompok diambil dari pricing engine (sama dengan POS dan server).
+    var customer = null, custTimer = null, custResults = [];
+    function tierPrice(tiers, milli) {
+        var best = null;
+        (tiers || []).forEach(function (t) { if (t.min <= milli && (best === null || t.price < best.price)) best = t; });
+        return best;
+    }
+    function reprice() {
+        var q = customer && customer.group_id ? '?group=' + customer.group_id : '';
+        Promise.all(lines.map(function (l) {
+            return fetch('/app/sales/pos/variant/' + l.variant_id + q, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+                .then(function (r) { return r.json(); }).then(function (d) { if (d.variant) { l.tiers = d.variant.tiers; l.base = Math.round(d.variant.price); } });
+        })).then(function () { lines.forEach(applyTier); render(); });
+    }
+    function applyTier(l) {
+        if (!l.tiers) return;
+        var milli = Math.round(parseFloat(String(l.qty).replace(',', '.')) * 1000) || 0;
+        var t = tierPrice(l.tiers, milli);
+        l.price = t ? t.price : (l.base || l.price);
+    }
+    var custInput = $('of-cust'), custList = $('of-cust-results');
+    custInput.addEventListener('input', function () {
+        clearTimeout(custTimer);
+        var text = custInput.value.trim();
+        if (text.length < 2) { custList.hidden = true; return; }
+        custTimer = setTimeout(function () {
+            fetch('/app/sales/pos/customers?q=' + encodeURIComponent(text), { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+                .then(function (r) { return r.json(); }).then(function (d) {
+                    custResults = d.results || [];
+                    custList.innerHTML = custResults.length ? custResults.map(function (c, i) {
+                        return '<button type="button" role="option" data-c="' + i + '"><b>' + esc(c.name) + '</b><small>' + esc([c.code, c.phone, c.group].filter(Boolean).join(' · ')) + '</small></button>';
+                    }).join('') : '<p class="muted">Tidak ditemukan.</p>';
+                    custList.hidden = false;
+                });
+        }, 250);
+    });
+    custList.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-c]');
+        if (!b) return;
+        setCustomer(custResults[+b.dataset.c]);
+    });
+    function setCustomer(c) {
+        customer = c;
+        custList.hidden = true;
+        custInput.hidden = !!c;
+        $('of-cust-chip').hidden = !c;
+        if (c) {
+            $('of-name').value = c.name;
+            if (c.phone) $('of-phone').value = c.phone;
+            $('of-cust-chip').innerHTML = '<span><b>' + esc(c.name) + '</b><small>' + esc([c.code, c.type, c.group].filter(Boolean).join(' · ')) + '</small></span>' +
+                '<button type="button" class="icon-btn sm" id="of-cust-clear" aria-label="Ganti pelanggan">×</button>';
+            $('of-cust-clear').addEventListener('click', function () { setCustomer(null); custInput.value = ''; custInput.focus(); });
+        }
+        reprice();
+    }
+    $('of-lines').addEventListener('input', function (ev) {
+        if (ev.target.dataset.qty !== undefined) { var l = lines[+ev.target.dataset.qty]; applyTier(l); }
+    });
+
     function fail(msg) { var e = $('of-error'); e.textContent = msg; e.hidden = !msg; }
     $('of-save').addEventListener('click', function () {
         var t = totals();
@@ -125,6 +185,7 @@
             method: 'POST', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf, Accept: 'application/json' },
             body: JSON.stringify({
+                customer_id: customer ? customer.id : 0,
                 customer_name: $('of-name').value, customer_phone: $('of-phone').value, due_date: $('of-due').value,
                 note: $('of-note').value, dp_amount: String(dp), dp_method: $('of-dp-method').value,
                 lines: lines.map(function (l) { return { variant_id: l.variant_id, uom: l.uom, qty: l.qty }; })

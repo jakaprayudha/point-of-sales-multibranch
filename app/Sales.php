@@ -365,6 +365,17 @@ final class Sales
     {
         $customer = trim((string) ($data['customer_name'] ?? ''));
         $phone = trim((string) ($data['customer_phone'] ?? ''));
+        // Pelanggan terdaftar: nama/telepon dari data pelanggan dan harga kelompoknya.
+        $cust = null;
+        if ((int) ($data['customer_id'] ?? 0) > 0) {
+            $cust = Customers::find((int) $user['company_id'], (int) $data['customer_id']);
+            if (!$cust || !$cust['is_active']) {
+                throw new PosError('Pelanggan tidak ditemukan atau nonaktif.');
+            }
+            $customer = $cust['name'];
+            $phone = $phone !== '' ? $phone : (string) $cust['phone'];
+        }
+        $groupId = $cust && $cust['group_id'] !== null ? (int) $cust['group_id'] : null;
         $due = (string) ($data['due_date'] ?? '');
         if ($customer === '' || mb_strlen($customer) > 120) {
             throw new PosError('Nama pelanggan wajib diisi.');
@@ -424,6 +435,8 @@ final class Sales
                 if ($qty === null || Num::isZero($qty)) {
                     throw new PosError("Baris $n: jumlah tidak valid.");
                 }
+                // Harga dari pricing engine (kelompok pelanggan, price list, minimum qty), dikunci di pesanan.
+                $v['price'] = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $v['id']), $base)['price'];
                 $total = Num::round(bcmul($v['price'], $base, 6), 0);
                 $subtotal = bcadd($subtotal, $total, 2);
                 $prepared[] = compact('v', 'uom', 'qty', 'base', 'total');
@@ -434,9 +447,9 @@ final class Sales
 
             $now = now();
             $orderNo = Pos::nextNumber($companyId, 'SO', $branch['code']);
-            $pdo->prepare('INSERT INTO sales_orders (company_id, branch_id, order_no, customer_name, customer_phone, due_date, note, status,
-                    subtotal, dp_amount, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, \'open\', ?, ?, ?, ?)')
-                ->execute([$companyId, $branchId, $orderNo, $customer, $phone ?: null, $due ?: null,
+            $pdo->prepare('INSERT INTO sales_orders (company_id, branch_id, order_no, customer_name, customer_phone, customer_id, due_date, note, status,
+                    subtotal, dp_amount, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'open\', ?, ?, ?, ?)')
+                ->execute([$companyId, $branchId, $orderNo, $customer, $phone ?: null, $cust ? $cust['id'] : null, $due ?: null,
                     mb_substr(trim((string) ($data['note'] ?? '')), 0, 255) ?: null, $subtotal, $dp, $user['id'], $now]);
             $orderId = (int) $pdo->lastInsertId();
 

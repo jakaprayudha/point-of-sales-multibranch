@@ -32,8 +32,10 @@ final class Approvals
                     FROM sales s JOIN branches b ON b.id = s.branch_id LEFT JOIN users u ON u.id = s.void_requested_by LEFT JOIN cashier_shifts sh ON sh.id = s.shift_id
                     WHERE s.company_id = ? AND s.status = 'completed' AND s.void_requested_at IS NOT NULL ORDER BY s.void_requested_at")),
             'po' => array_map(fn ($r) => ['no' => $r['po_no'], 'href' => '/app/purchasing/orders/' . $r['id'], 'at' => $r['created_at'],
-                'where' => $r['branch_code'], 'by' => $r['user_name'], 'amount' => $r['total'], 'note' => $r['supplier']],
-                $q("SELECT po.id, po.po_no, po.total, po.created_at, b.code AS branch_code, u.name AS user_name, s.name AS supplier
+                'where' => $r['branch_code'], 'by' => $r['user_name'], 'amount' => $r['total'],
+                'note' => $r['supplier'] . ($r['first_name'] ? ' · persetujuan 1/2 oleh ' . $r['first_name'] : (Purchasing::needsTwoApprovals($companyId, $r['total']) ? ' · perlu 2 persetujuan' : ''))],
+                $q("SELECT po.id, po.po_no, po.total, po.created_at, b.code AS branch_code, u.name AS user_name, s.name AS supplier,
+                        (SELECT f.name FROM users f WHERE f.id = po.first_approved_by) AS first_name
                     FROM purchase_orders po JOIN branches b ON b.id = po.branch_id JOIN users u ON u.id = po.created_by JOIN suppliers s ON s.id = po.supplier_id
                     WHERE po.company_id = ? AND po.status = 'pending_approval' ORDER BY po.created_at")),
             'pr' => array_map(fn ($r) => ['no' => $r['pr_no'], 'href' => '/app/purchasing/requests/' . $r['id'], 'at' => $r['created_at'],

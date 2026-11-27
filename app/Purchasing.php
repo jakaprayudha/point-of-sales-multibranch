@@ -22,6 +22,17 @@ final class Purchasing
     ];
 
     public const PAY_METHODS = ['transfer' => 'Transfer Bank', 'cash' => 'Tunai', 'giro' => 'Giro / Cek'];
+    /** Label tampilan pembayaran hutang, termasuk potongan dari retur pembelian. */
+    public const PAY_LABELS = self::PAY_METHODS + ['return' => 'Potongan retur barang'];
+
+    public const RETURN_REASONS = [
+        'damaged' => 'Rusak / cacat',
+        'wrong_item' => 'Salah barang atau warna',
+        'short_length' => 'Panjang tidak sesuai',
+        'quality' => 'Kualitas di bawah standar',
+        'excess' => 'Kelebihan kirim',
+    ];
+    public const SETTLEMENTS = ['payable' => 'Potong hutang supplier', 'refund' => 'Supplier mengembalikan uang'];
 
     /** Batas nilai PO tanpa persetujuan kantor pusat (bisa diubah di System Settings). */
     public static function approvalLimit(int $companyId): string
@@ -257,7 +268,8 @@ final class Purchasing
         }
         $taxAmount = Num::round(bcdiv(bcmul($subtotal, $tax, 4), '100', 4), 0);
         $total = bcadd($subtotal, $taxAmount, 2);
-        $needsApproval = $user['scope'] !== 'company' && bccomp($total, self::approvalLimit($companyId), 2) > 0;
+        // PO di atas batas kedua (Approval Settings) selalu butuh dua persetujuan HO, siapa pun pembuatnya.
+        $needsApproval = ($user['scope'] !== 'company' && bccomp($total, self::approvalLimit($companyId), 2) > 0) || self::needsTwoApprovals($companyId, $total);
 
         $pdo = db();
         $pdo->beginTransaction();
@@ -320,9 +332,9 @@ final class Purchasing
     public static function findPo(int $companyId, int $id, ?array $branchIds): ?array
     {
         $stmt = db()->prepare('SELECT po.*, s.name AS supplier_name, s.code AS supplier_code, s.address AS supplier_address, s.phone AS supplier_phone,
-                b.code AS branch_code, b.name AS branch_name, b.address AS branch_address, u.name AS created_by_name, a.name AS approved_by_name, pr.pr_no
+                b.code AS branch_code, b.name AS branch_name, b.address AS branch_address, u.name AS created_by_name, a.name AS approved_by_name, fa.name AS first_approved_by_name, pr.pr_no
             FROM purchase_orders po JOIN suppliers s ON s.id = po.supplier_id JOIN branches b ON b.id = po.branch_id JOIN users u ON u.id = po.created_by
-            LEFT JOIN users a ON a.id = po.approved_by LEFT JOIN purchase_requests pr ON pr.id = po.pr_id WHERE po.id = ? AND po.company_id = ?');
+            LEFT JOIN users a ON a.id = po.approved_by LEFT JOIN users fa ON fa.id = po.first_approved_by LEFT JOIN purchase_requests pr ON pr.id = po.pr_id WHERE po.id = ? AND po.company_id = ?');
         $stmt->execute([$id, $companyId]);
         $po = $stmt->fetch();
         if (!$po || ($branchIds !== null && !in_array((int) $po['branch_id'], $branchIds, true))) {
@@ -338,7 +350,18 @@ final class Purchasing
         return $po;
     }
 
-    public static function approvePo(array $user, array $po): void
+    /** Batas persetujuan dua tingkat (kosong = nonaktif). */
+    public static function needsTwoApprovals(int $companyId, string $total): bool
+    {
+        $limit = Settings::get($companyId, 'po_second_approval_limit');
+        return $limit !== '' && bccomp($total, $limit, 2) > 0;
+    }
+
+    /**
+     * Setujui PO. Di atas batas dua tingkat: persetujuan pertama dicatat dan PO tetap menunggu sampai
+     * Admin HO lain memberi persetujuan kedua. @return string 'first' | 'approved'
+     */
+    public static function approvePo(array $user, array $po): string
     {
         if ($user['scope'] !== 'company') {
             throw new PosError('PO di atas batas disetujui oleh kantor pusat.');
@@ -346,8 +369,19 @@ final class Purchasing
         if ($po['status'] !== 'pending_approval') {
             throw new PosError('PO ini tidak menunggu persetujuan.');
         }
+        if (self::needsTwoApprovals((int) $po['company_id'], $po['total'])) {
+            if ($po['first_approved_by'] === null) {
+                db()->prepare("UPDATE purchase_orders SET first_approved_by = ?, first_approved_at = ? WHERE id = ? AND status = 'pending_approval' AND first_approved_by IS NULL")
+                    ->execute([$user['id'], now(), $po['id']]);
+                return 'first';
+            }
+            if ((int) $po['first_approved_by'] === (int) $user['id']) {
+                throw new PosError('Persetujuan kedua harus diberikan Admin HO yang berbeda.');
+            }
+        }
         db()->prepare("UPDATE purchase_orders SET status = 'approved', approved_by = ?, approved_at = ? WHERE id = ? AND status = 'pending_approval'")
             ->execute([$user['id'], now(), $po['id']]);
+        return 'approved';
     }
 
     public static function cancelPo(array $user, array $po, string $reason): void
@@ -417,6 +451,15 @@ final class Purchasing
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $goodValue = '0';
             $totalRolls = 0;
+            $landed = Num::parse(str_replace('.', '', trim((string) ($d['landed_cost'] ?? '0'))) ?: '0', 2);
+            if ($landed === null) {
+                throw new PosError('Biaya tambahan (ongkir/bea) tidak valid.');
+            }
+            $landedMethod = bccomp($landed, '0', 2) > 0 ? (string) ($d['landed_method'] ?? 'transfer') : null;
+            if ($landedMethod !== null && !isset(self::PAY_METHODS[$landedMethod])) {
+                throw new PosError('Pilih cara bayar biaya tambahan.');
+            }
+            $alloc = [];   // [variant_id, good, line value, roll ids] untuk alokasi biaya tambahan
             foreach (array_values($lines) as $i => $l) {
                 $n = $i + 1;
                 $stmt = $pdo->prepare('SELECT v.id, v.sku, p.sell_mode FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ? AND v.company_id = ?');
@@ -442,6 +485,7 @@ final class Purchasing
                 $good = '0';
                 $damaged = '0';
                 $rollCount = 0;
+                $goodRolls = [];
                 if ($v['sell_mode'] === 'length') {
                     $rolls = is_array($l['rolls'] ?? null) ? $l['rolls'] : [];
                     if (!$rolls || count($rolls) > 200) {
@@ -465,6 +509,7 @@ final class Purchasing
                             $damaged = bcadd($damaged, $len, 3);
                         } else {
                             $good = bcadd($good, $len, 3);
+                            $goodRolls[] = $rollId;
                         }
                         $rollCount++;
                     }
@@ -499,6 +544,9 @@ final class Purchasing
                 }
                 $lineTotal = Num::round(bcmul($good, $cost, 6), 0);
                 $goodValue = bcadd($goodValue, $lineTotal, 2);
+                if (!Num::isZero($good)) {
+                    $alloc[] = [(int) $v['id'], $good, $lineTotal, $goodRolls];
+                }
                 $insLine->execute([$grnId, $poLine ? $poLine['id'] : null, $v['id'], $good, $damaged, $rollCount, $batch, $cost, $lineTotal]);
                 $totalRolls += $rollCount;
             }
@@ -507,7 +555,27 @@ final class Purchasing
             if ($po && bccomp($po['tax_pct'], '0', 2) > 0) {
                 $payable = bcadd($payable, Num::round(bcdiv(bcmul($goodValue, $po['tax_pct'], 4), '100', 4), 0), 2);
             }
-            $pdo->prepare('UPDATE goods_receipts SET total_cost = ? WHERE id = ?')->execute([$payable, $grnId]);
+            $pdo->prepare('UPDATE goods_receipts SET total_cost = ?, landed_cost = ?, landed_method = ? WHERE id = ?')->execute([$payable, $landed, $landedMethod, $grnId]);
+            // Biaya pendaratan dibagi ke barang baik sesuai nilai: harga roll naik dan HPP rata-rata bertambah.
+            // Tidak menambah hutang supplier (dibayar ke ekspedisi/bea cukai).
+            if (bccomp($landed, '0', 2) > 0) {
+                if (bccomp($goodValue, '0', 2) <= 0) {
+                    throw new PosError('Biaya tambahan memerlukan barang baik yang diterima.');
+                }
+                foreach ($alloc as [$vid, $good, $value, $rollIds]) {
+                    $share = bcdiv(bcmul($landed, $value, 6), $goodValue, 6);
+                    $perUnit = bcdiv($share, $good, 6);
+                    if ($rollIds) {
+                        $pdo->prepare('UPDATE rolls SET unit_cost = ROUND(unit_cost + ?, 2) WHERE id IN (' . implode(',', array_fill(0, count($rollIds), '?')) . ')')
+                            ->execute(array_merge([$perUnit], $rollIds));
+                    }
+                    $onHand = Stock::companyOnHand($vid);
+                    if (bccomp($onHand, '0', 3) > 0) {
+                        $pdo->prepare('UPDATE product_variants SET cost_price = ROUND(COALESCE(cost_price, 0) + ? / ?, 2), last_cost = ROUND(last_cost + ?, 2) WHERE id = ?')
+                            ->execute([$share, $onHand, $perUnit, $vid]);
+                    }
+                }
+            }
             if ($po) {
                 $complete = array_reduce($poLines, fn ($c, $pl) => $c && bccomp($pl['received_qty'], $pl['qty'], 3) >= 0, true);
                 $pdo->prepare('UPDATE purchase_orders SET status = ? WHERE id = ?')->execute([$complete ? 'received' : 'partial', $po['id']]);
@@ -623,5 +691,170 @@ final class Purchasing
                 ->execute([$companyId, $supplierId, $no, $amount, $method, mb_substr(trim($reference), 0, 60) ?: null, $user['id'], now()]);
             return (int) db()->lastInsertId();
         }, 'payable_allocations', 'payment_id', 'payable_id');
+    }
+
+    // ------------------------------------------------------------------ Retur pembelian (PRD 8.5)
+
+    /** Roll di gudang dari supplier ini yang bisa diretur (utuh, tidak direservasi/dalam transfer). */
+    public static function returnableRolls(int $companyId, int $branchId, int $supplierId): array
+    {
+        $stmt = db()->prepare("SELECT r.id, r.roll_code, r.batch, r.remaining_length, r.status, r.unit_cost, r.received_at, r.grn_id, g.grn_no,
+                v.id AS variant_id, v.sku, v.color_name, v.pattern, v.cost_price, p.name AS product_name
+            FROM rolls r JOIN product_variants v ON v.id = r.variant_id JOIN products p ON p.id = v.product_id LEFT JOIN goods_receipts g ON g.id = r.grn_id
+            WHERE r.company_id = ? AND r.branch_id = ? AND r.supplier_id = ? AND r.remaining_length > 0
+              AND r.status IN ('available', 'partial', 'damaged', 'quarantine')
+              AND NOT EXISTS (SELECT 1 FROM stock_reservations sr WHERE sr.roll_id = r.id)
+            ORDER BY r.status = 'damaged' DESC, r.status = 'quarantine' DESC, r.received_at DESC LIMIT 300");
+        $stmt->execute([$companyId, $branchId, $supplierId]);
+        return $stmt->fetchAll();
+    }
+
+    /**
+     * Buat retur pembelian: roll keluar utuh (ledger purchase_return, status returned), pcs keluar dari saldo.
+     * Penyelesaian 'payable' memotong hutang terbuka supplier (FIFO), 'refund' mencatat uang kembali.
+     * $d: supplier_id, rolls [roll_id], pcs [variant_id => qty], reason, note, settlement, refund_method
+     * @return array{id:int, return_no:string, total:string}
+     */
+    public static function createReturn(array $user, array $branch, array $d): array
+    {
+        $companyId = (int) $user['company_id'];
+        $branchId = (int) $branch['id'];
+        $uid = (int) $user['id'];
+        $supplier = self::findSupplier($companyId, (int) ($d['supplier_id'] ?? 0)) ?? throw new PosError('Pilih supplier.');
+        $reason = (string) ($d['reason'] ?? '');
+        if (!isset(self::RETURN_REASONS[$reason])) {
+            throw new PosError('Pilih alasan retur.');
+        }
+        $settlement = (string) ($d['settlement'] ?? '');
+        if (!isset(self::SETTLEMENTS[$settlement])) {
+            throw new PosError('Pilih penyelesaian retur.');
+        }
+        $refundMethod = $settlement === 'refund' ? (string) ($d['refund_method'] ?? '') : null;
+        if ($settlement === 'refund' && !isset(self::PAY_METHODS[$refundMethod])) {
+            throw new PosError('Pilih cara pengembalian uang.');
+        }
+        $rollIds = array_values(array_unique(array_map('intval', (array) ($d['rolls'] ?? []))));
+        $pcs = array_filter((array) ($d['pcs'] ?? []), fn ($q) => trim((string) $q) !== '' && trim((string) $q) !== '0');
+        if (!$rollIds && !$pcs) {
+            throw new PosError('Pilih roll atau isi jumlah barang yang diretur.');
+        }
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $lines = [];
+            $total = '0';
+            $grnId = null;
+            sort($rollIds);
+            foreach ($rollIds as $rid) {
+                $stmt = $pdo->prepare('SELECT r.*, v.cost_price FROM rolls r JOIN product_variants v ON v.id = r.variant_id WHERE r.id = ? AND r.company_id = ? FOR UPDATE');
+                $stmt->execute([$rid, $companyId]);
+                $r = $stmt->fetch();
+                if (!$r || (int) $r['branch_id'] !== $branchId || (int) $r['supplier_id'] !== (int) $supplier['id']
+                    || !in_array($r['status'], ['available', 'partial', 'damaged', 'quarantine'], true) || Num::isZero($r['remaining_length'])) {
+                    throw new PosError('Roll ' . ($r['roll_code'] ?? "#$rid") . ' tidak dapat diretur ke supplier ini.');
+                }
+                if (bccomp(Pos::reservedOnRoll($rid), '0', 3) > 0) {
+                    throw new PosError("Roll {$r['roll_code']} direservasi pesanan pelanggan.");
+                }
+                $cost = (string) ($r['unit_cost'] ?? $r['cost_price'] ?? '0');
+                $value = Num::round(bcmul($r['remaining_length'], $cost, 4), 2);
+                $lines[] = ['variant_id' => (int) $r['variant_id'], 'roll' => $r, 'qty' => $r['remaining_length'], 'cost' => $cost, 'total' => $value];
+                $total = bcadd($total, $value, 2);
+                $grnId ??= $r['grn_id'] ? (int) $r['grn_id'] : null;
+            }
+            foreach ($pcs as $vid => $raw) {
+                $qty = Num::parse(trim((string) $raw), 0);
+                if ($qty === null || Num::isZero($qty)) {
+                    throw new PosError('Jumlah retur barang satuan harus bilangan bulat.');
+                }
+                $stmt = $pdo->prepare("SELECT v.id, v.sku, v.cost_price, v.last_cost, p.sell_mode FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ? AND v.company_id = ?");
+                $stmt->execute([(int) $vid, $companyId]);
+                $v = $stmt->fetch();
+                if (!$v || $v['sell_mode'] !== 'unit') {
+                    throw new PosError('Barang satuan tidak ditemukan.');
+                }
+                $stmt = $pdo->prepare('SELECT qty FROM inventory_balances WHERE branch_id = ? AND variant_id = ? FOR UPDATE');
+                $stmt->execute([$branchId, $v['id']]);
+                $free = bcsub((string) ($stmt->fetchColumn() ?: '0'), Pos::reservedUnit($branchId, (int) $v['id']), 3);
+                if (bccomp($qty, $free, 3) > 0) {
+                    throw new PosError("Stok {$v['sku']} di gudang hanya " . Num::format($free) . ' pcs.');
+                }
+                $cost = (string) ($v['last_cost'] ?? $v['cost_price'] ?? '0');
+                $value = Num::round(bcmul($qty, $cost, 4), 2);
+                $lines[] = ['variant_id' => (int) $v['id'], 'roll' => null, 'qty' => $qty, 'cost' => $cost, 'total' => $value];
+                $total = bcadd($total, $value, 2);
+            }
+            if ($settlement === 'payable') {
+                $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount - paid_amount), 0) FROM payables WHERE company_id = ? AND supplier_id = ? AND status = 'open'");
+                $stmt->execute([$companyId, $supplier['id']]);
+                $open = (string) $stmt->fetchColumn();
+                if (bccomp($total, $open, 2) > 0) {
+                    throw new PosError('Nilai retur Rp ' . Num::format($total) . ' melebihi hutang terbuka ke supplier ini (Rp ' . Num::format($open) . '). Pilih "Supplier mengembalikan uang".');
+                }
+            }
+
+            $no = Pos::nextNumber($companyId, 'PRT', $branch['code']);
+            $now = now();
+            $pdo->prepare('INSERT INTO purchase_returns (company_id, branch_id, supplier_id, grn_id, return_no, reason, note, settlement, refund_method, total, created_by, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+                ->execute([$companyId, $branchId, $supplier['id'], $grnId, $no, $reason, mb_substr(trim((string) ($d['note'] ?? '')), 0, 255) ?: null,
+                    $settlement, $refundMethod, $total, $uid, $now]);
+            $id = (int) $pdo->lastInsertId();
+            $ins = $pdo->prepare('INSERT INTO purchase_return_lines (return_id, variant_id, roll_id, qty, unit_cost, line_total) VALUES (?, ?, ?, ?, ?, ?)');
+            foreach ($lines as $l) {
+                $r = $l['roll'];
+                $ins->execute([$id, $l['variant_id'], $r ? $r['id'] : null, $l['qty'], $l['cost'], $l['total']]);
+                if ($r) {
+                    $pdo->prepare("UPDATE rolls SET remaining_length = 0, status = 'returned', note = ?, updated_at = ? WHERE id = ?")->execute(["Diretur $no", $now, $r['id']]);
+                    Stock::move($companyId, $branchId, $l['variant_id'], (int) $r['id'], 'purchase_return', '-' . $r['remaining_length'], 'm', 'purchase_return', $id, $uid, $no);
+                    Stock::rollEvent((int) $r['id'], 'status', $r['status'], 'returned', "Retur ke {$supplier['name']} ($no)", $uid);
+                } else {
+                    Stock::changeUnit($companyId, $branchId, $l['variant_id'], '-' . $l['qty'], 'purchase_return', 'purchase_return', $id, $uid, $no);
+                }
+            }
+            if ($settlement === 'payable' && bccomp($total, '0', 2) > 0) {
+                $alloc = Finance::allocate('payables', 'supplier_id', $companyId, (int) $supplier['id'], $total, function (string $amount) use ($companyId, $supplier, $no, $uid, $now): int {
+                    db()->prepare('INSERT INTO supplier_payments (company_id, supplier_id, payment_no, amount, method, reference, created_by, created_at) VALUES (?, ?, ?, ?, \'return\', ?, ?, ?)')
+                        ->execute([$companyId, $supplier['id'], $no, $amount, 'Retur ' . $no, $uid, $now]);
+                    return (int) db()->lastInsertId();
+                }, 'payable_allocations', 'payment_id', 'payable_id');
+                $pdo->prepare('UPDATE purchase_returns SET payment_id = ? WHERE id = ?')->execute([$alloc['id'], $id]);
+            }
+            $pdo->commit();
+            return ['id' => $id, 'return_no' => $no, 'total' => $total];
+        } catch (Throwable $ex) {
+            $pdo->rollBack();
+            throw $ex;
+        }
+    }
+
+    public static function returns(int $companyId, ?array $branchIds): array
+    {
+        [$in, $ids] = Reports::in($branchIds ?? [0]);
+        $stmt = db()->prepare('SELECT pr.*, s.name AS supplier_name, b.code AS branch_code, u.name AS created_by_name,
+                (SELECT COUNT(*) FROM purchase_return_lines l WHERE l.return_id = pr.id) AS line_count
+            FROM purchase_returns pr JOIN suppliers s ON s.id = pr.supplier_id JOIN branches b ON b.id = pr.branch_id JOIN users u ON u.id = pr.created_by
+            WHERE pr.company_id = ?' . ($branchIds !== null ? " AND pr.branch_id IN ($in)" : '') . ' ORDER BY pr.id DESC LIMIT 200');
+        $stmt->execute(array_merge([$companyId], $branchIds !== null ? $ids : []));
+        return $stmt->fetchAll();
+    }
+
+    public static function findReturn(int $companyId, int $id, ?array $branchIds): ?array
+    {
+        $stmt = db()->prepare('SELECT pr.*, s.name AS supplier_name, s.code AS supplier_code, s.address AS supplier_address, b.code AS branch_code, b.name AS branch_name,
+                b.address AS branch_address, u.name AS created_by_name, g.grn_no, sp.payment_no
+            FROM purchase_returns pr JOIN suppliers s ON s.id = pr.supplier_id JOIN branches b ON b.id = pr.branch_id JOIN users u ON u.id = pr.created_by
+            LEFT JOIN goods_receipts g ON g.id = pr.grn_id LEFT JOIN supplier_payments sp ON sp.id = pr.payment_id WHERE pr.id = ? AND pr.company_id = ?');
+        $stmt->execute([$id, $companyId]);
+        $r = $stmt->fetch();
+        if (!$r || ($branchIds !== null && !in_array((int) $r['branch_id'], $branchIds, true))) {
+            return null;
+        }
+        $stmt = db()->prepare('SELECT l.*, v.sku, v.color_name, v.pattern, p.name AS product_name, p.sell_mode, ro.roll_code, ro.batch
+            FROM purchase_return_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id LEFT JOIN rolls ro ON ro.id = l.roll_id
+            WHERE l.return_id = ? ORDER BY l.id');
+        $stmt->execute([$id]);
+        $r['lines'] = $stmt->fetchAll();
+        return $r;
     }
 }

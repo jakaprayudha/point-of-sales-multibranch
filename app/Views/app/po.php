@@ -58,7 +58,9 @@ $receivable = in_array($po['status'], ['approved', 'partial'], true); ?>
     <div class="panel-head"><h2>Tindakan</h2></div>
     <?php if ($po['status'] === 'pending_approval'): ?>
         <?php if ($user['scope'] === 'company'): ?>
-        <p class="muted">Total <?= rp($po['total']) ?> melebihi batas <?= rp($limit) ?>.</p>
+        <?php $two = Purchasing::needsTwoApprovals((int) $po['company_id'], $po['total']); ?>
+        <p class="muted">Total <?= rp($po['total']) ?> <?= $two ? 'memerlukan dua persetujuan Admin HO berbeda.' : 'melebihi batas ' . rp($limit) . '.' ?></p>
+        <?php if ($two && $po['first_approved_by']): ?><p class="notice info"><?= icon('check') ?><span>Persetujuan 1/2 oleh <?= e((string) $po['first_approved_by_name']) ?> pada <?= e(format_datetime($po['first_approved_at'])) ?>.</span></p><?php endif; ?>
         <div class="btn-row"><form method="post" action="<?= $action ?>"><?= csrf_field() ?><input type="hidden" name="action" value="approve"><button class="btn btn-primary" type="submit"><?= icon('check') ?> Setujui PO</button></form></div>
         <?php else: ?><p class="muted">Menunggu persetujuan kantor pusat (di atas <?= rp($limit) ?>).</p><?php endif; ?>
     <?php endif; ?>

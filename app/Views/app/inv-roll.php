@@ -5,7 +5,7 @@ $movable = in_array($st, ['available', 'partial'], true);
 $flagged = in_array($st, ['damaged', 'quarantine'], true);
 $rid = (int) $roll['id'];
 $action = "/app/inventory/rolls/$rid";
-$evLabels = ['received' => 'Diterima', 'status' => 'Status', 'putaway' => 'Putaway', 'adjust' => 'Koreksi panjang', 'write_off' => 'Write-off', 'opname' => 'Opname', 'transfer' => 'Transfer'];
+$evLabels = ['received' => 'Diterima', 'status' => 'Status', 'putaway' => 'Putaway', 'adjust' => 'Koreksi panjang', 'write_off' => 'Write-off', 'opname' => 'Opname', 'transfer' => 'Transfer', 'split' => 'Dipotong'];
 ?>
 <div class="page-title">
     <span class="sw lg" style="background:<?= e($roll['color_hex'] ?: '#ccc') ?>"></span>
@@ -54,7 +54,7 @@ $evLabels = ['received' => 'Diterima', 'status' => 'Status', 'putaway' => 'Putaw
         <p class="form-section">Riwayat roll</p>
         <ul class="activity">
             <?php foreach ($events as $ev): ?>
-            <li><span class="dot" aria-hidden="true"></span><div><b><?= e($evLabels[$ev['event']] ?? $ev['event']) ?><?php if ($ev['to_value'] !== null && $ev['event'] !== 'transfer'): ?>: <?= e(in_array($ev['event'], ['adjust', 'opname', 'write_off'], true) ? Num::length($ev['from_value']) . ' → ' . Num::length($ev['to_value']) . ' m' : (Stock::ROLL_STATUS[$ev['to_value']][0] ?? $ev['to_value'])) ?><?php endif; ?></b>
+            <li><span class="dot" aria-hidden="true"></span><div><b><?= e($evLabels[$ev['event']] ?? $ev['event']) ?><?php if ($ev['to_value'] !== null && $ev['event'] !== 'transfer'): ?>: <?= e(in_array($ev['event'], ['adjust', 'opname', 'write_off', 'split'], true) ? Num::length($ev['from_value']) . ' → ' . Num::length($ev['to_value']) . ' m' : (Stock::ROLL_STATUS[$ev['to_value']][0] ?? $ev['to_value'])) ?><?php endif; ?></b>
                 <small><?= e(format_datetime($ev['created_at'])) ?><?= $ev['user_name'] ? ' · ' . e($ev['user_name']) : '' ?><?= $ev['note'] ? ' · ' . e($ev['note']) : '' ?></small></div></li>
             <?php endforeach; ?>
         </ul>

@@ -13,6 +13,7 @@ foreach ($grn['rolls'] as $r) {
     <div class="title-actions">
         <a class="btn btn-ghost" href="/app/warehouse/receiving/<?= (int) $grn['id'] ?>?print=1" target="_blank"><?= icon('files') ?> Cetak GRN</a>
         <a class="btn btn-ghost" href="/app/warehouse/putaway"><?= icon('warehouse') ?> Putaway</a>
+        <?php if (!empty($grn['supplier_id']) && Auth::can('purchasing.returns.manage')): ?><a class="btn btn-ghost" href="/app/purchasing/returns/new?supplier_id=<?= (int) $grn['supplier_id'] ?>"><?= icon('swap') ?> Retur ke supplier</a><?php endif; ?>
     </div>
 </div>
 <section class="info-grid">
@@ -20,6 +21,7 @@ foreach ($grn['rolls'] as $r) {
     <div><small>PO</small><b><?= $grn['po_no'] ? '<a href="/app/purchasing/orders/' . (int) $grn['po_id'] . '">' . e($grn['po_no']) . '</a>' : 'Tanpa PO' ?></b></div>
     <div><small>Surat jalan</small><b><?= e($grn['supplier_ref'] ?: '—') ?></b></div>
     <div><small>Nilai (barang baik<?= $grn['po_id'] ? ' + PPN' : '' ?>)</small><b><?= rp($grn['total_cost']) ?></b></div>
+    <?php if ((float) ($grn['landed_cost'] ?? 0)): ?><div><small>Biaya tambahan (masuk HPP)</small><b><?= rp($grn['landed_cost']) ?></b></div><?php endif; ?>
 </section>
 <?php if ($grn['note']): ?><div class="notice info"><?= icon('files') ?><span><?= e($grn['note']) ?></span></div><?php endif; ?>
 <section class="panel">

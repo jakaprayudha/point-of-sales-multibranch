@@ -122,6 +122,7 @@ if (in_array($path, ['/app/sales/pos/offline-pack', '/app/sales/pos/token', '/ap
             ->execute([$companyId, $branchId, $user['id'], $offlineNo, date('Y-m-d H:i:s', $at), $total,
                 json_encode($input, JSON_UNESCAPED_UNICODE), mb_substr($error, 0, 255), now()]);
         Audit::log('sales.offline_conflict', $companyId, (int) $user['id'], 'offline', $offlineNo, ['error' => $error]);
+        Notifications::offlineConflict($companyId, $branchId, $offlineNo, $error);
         json_response(['ok' => false, 'conflict' => true, 'error' => $error]);
     };
     $shift = Pos::openShift($user, $branchId);
@@ -189,6 +190,43 @@ if ($path === '/app/sales/sync') {
     $stmt->execute([$companyId, $branchId]);
     $synced = $stmt->fetchAll();
     $appPage('offline-sync', $module['label'], compact('user', 'module', 'branch', 'conflicts', 'synced', 'canManage'));
+}
+
+// ---------------------------------------------------------------- QRIS dinamis (payment gateway)
+if ($path === '/app/sales/pos/qris' || preg_match('#^/app/sales/pos/qris/(\d+)(/simulate)?$#', $path, $qm)) {
+    $user = Auth::user();
+    if ($user === null) {
+        json_response(['error' => 'Sesi berakhir. Silakan login kembali.'], 401);
+    }
+    if ($user['branch'] === null || !Auth::can('sales.pos.manage')) {
+        json_response(['error' => 'Fitur ini hanya untuk kasir di cabang.'], 403);
+    }
+    $companyId = (int) $user['company_id'];
+    $present = fn (array $i) => ['id' => (int) $i['id'], 'ref' => $i['ref'], 'amount' => (int) $i['amount'], 'status' => $i['status'], 'qr' => $i['qr_string'],
+        'expires_at' => date('c', strtotime($i['expires_at'])), 'provider' => $i['provider']];
+    try {
+        if ($path === '/app/sales/pos/qris') {
+            if ($method !== 'POST') {
+                json_response(['error' => 'Metode tidak didukung.'], 405);
+            }
+            $i = Payments::createQris($user, (int) $user['branch']['id'], (string) (json_input()['amount'] ?? ''));
+            json_response(['ok' => true, 'intent' => $present($i)]);
+        }
+        $i = Payments::find($companyId, (int) $qm[1]);
+        if (!$i || (int) $i['branch_id'] !== (int) $user['branch']['id']) {
+            json_response(['error' => 'Tagihan QRIS tidak ditemukan.'], 404);
+        }
+        if (!empty($qm[2])) {
+            if ($method !== 'POST') {
+                json_response(['error' => 'Metode tidak didukung.'], 405);
+            }
+            Payments::simulatePaid($i);
+            $i = Payments::find($companyId, (int) $i['id']);
+        }
+        json_response(['ok' => true, 'intent' => $present(Payments::refresh($i))]);
+    } catch (PosError $ex) {
+        json_response(['error' => $ex->getMessage()], 422);
+    }
 }
 
 if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\d+)$#', $path, $vm) || $path === '/app/sales/pos/checkout'
@@ -316,6 +354,24 @@ if ($path === '/app/sales/history' || preg_match('#^/app/sales/history/(\d+)$#',
         if (!$sale) {
             $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
         }
+        if ($method === 'POST' && input('action') === 'email_receipt') {
+            $to = mb_strtolower(input('email'));
+            if (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+                flash('error', 'Alamat email tidak valid.');
+            } elseif ($sale['status'] !== 'completed') {
+                flash('error', 'Struk transaksi void tidak dapat dikirim.');
+            } elseif (RateLimit::tooMany('receipt_mail', (string) $user['id'], 30, 3600)) {
+                flash('error', 'Terlalu banyak pengiriman struk. Coba lagi nanti.');
+            } else {
+                RateLimit::hit('receipt_mail', (string) $user['id']);
+                $text = Receipt::text($sale, 40) . "\n\nLihat struk: " . Receipt::publicUrl((int) $sale['id']);
+                $html = '<pre style="font:13px/1.45 ui-monospace,Menlo,monospace">' . e(Receipt::text($sale, 40)) . '</pre><p><a href="' . e(Receipt::publicUrl((int) $sale['id'])) . '">Lihat struk</a></p>';
+                $sent = Mailer::send($to, "Struk {$sale['sale_no']} · {$sale['company_name']}", $text, $html);
+                Audit::log('sales.receipt_emailed', $companyId, (int) $user['id'], 'sale', (string) $sale['id'], ['to' => $to, 'sent' => $sent]);
+                flash($sent ? 'success' : 'error', $sent ? "Struk dikirim ke $to." : 'Email gagal dikirim. Periksa pengaturan SMTP.');
+            }
+            redirect('/app/sales/history/' . $sale['id']);
+        }
         if ($method === 'POST' && in_array(input('action'), ['void', 'void_approve', 'void_reject'], true)) {
             $action = input('action');
             try {
@@ -394,8 +450,8 @@ if ($path === '/app/sales/history' || preg_match('#^/app/sales/history/(\d+)$#',
     $appPage('sales-history', $module['label'], compact('user', 'module', 'sales', 'filter', 'totals'));
 }
 
-// ---------------------------------------------------------------- Struk (cetak 80 mm)
-if (preg_match('#^/app/sales/receipt/(\d+)$#', $path, $rm)) {
+// ---------------------------------------------------------------- Struk (cetak 58/80 mm, ESC/POS)
+if (preg_match('#^/app/sales/receipt/(\d+)(/escpos)?$#', $path, $rm)) {
     $user = $requireAuth();
     if (!Auth::hasPermission('sales.history.view') && !Auth::hasPermission('sales.pos.view')) {
         $appPage('forbidden', 'Akses Ditolak', ['user' => $user, 'module' => null], 403);
@@ -404,7 +460,10 @@ if (preg_match('#^/app/sales/receipt/(\d+)$#', $path, $rm)) {
     if (!$sale) {
         $appPage('not-found', 'Halaman Tidak Ditemukan', ['user' => $user, 'module' => null], 404);
     }
-    render('app/receipt', ['title' => 'Struk ' . $sale['sale_no']], compact('sale'), 200, 'app/receipt-layout');
+    if (!empty($rm[2])) {
+        json_response(['escpos' => base64_encode(Receipt::escpos($sale)), 'columns' => Receipt::columns((int) $sale['company_id'])]);
+    }
+    render('app/receipt', ['title' => 'Struk ' . $sale['sale_no'], 'paper' => Settings::get((int) $sale['company_id'], 'receipt_paper')], compact('sale'), 200, 'app/receipt-layout');
     exit;
 }
 

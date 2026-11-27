@@ -1,0 +1,54 @@
+<?php
+declare(strict_types=1);
+
+/*
+ * Tugas harian. Jadwalkan di cPanel › Cron Jobs, misalnya setiap hari pukul 02:00:
+ *   php /home/USER/joinner/database/cron.php
+ * Tugas: batalkan pesanan tanpa uang muka yang lewat batas ambil, kirim ringkasan notifikasi,
+ * hitung ringkasan stok harian, bersihkan data sementara, dan backup database (--no-backup untuk melewati).
+ */
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+require __DIR__ . '/../app/bootstrap.php';
+set_time_limit(0);
+ini_set('memory_limit', '512M');
+$opt = getopt('', ['no-backup', 'quiet']);
+$say = fn (string $m) => isset($opt['quiet']) ? null : print(date('H:i:s') . " $m\n");
+
+$start = microtime(true);
+$notes = [];
+try {
+    $r = System::expireOrders();
+    $notes[] = "pesanan dibatalkan {$r['cancelled']}, lewat jatuh tempo ber-DP {$r['overdue_dp']}";
+    if (class_exists('Notifications')) {
+        $n = Notifications::daily();
+        $notes[] = "notifikasi $n";
+    }
+    if (class_exists('Snapshots')) {
+        $s = Snapshots::rebuild();
+        $notes[] = "ringkasan stok $s baris";
+    }
+    $c = System::cleanup();
+    $notes[] = "dibersihkan: {$c['resets']} token, {$c['attempts']} percobaan login, {$c['sessions']} sesi";
+    System::record('cron', 'ok', implode('; ', $notes), $start);
+    $say('Cron: ' . implode('; ', $notes));
+} catch (Throwable $ex) {
+    System::record('cron', 'error', $ex->getMessage(), $start);
+    fwrite(STDERR, 'Cron gagal: ' . $ex->getMessage() . "\n");
+    exit(1);
+}
+
+if (!isset($opt['no-backup']) && config('backup.enabled', true)) {
+    $start = microtime(true);
+    try {
+        $b = System::backup((int) config('backup.keep', 14));
+        System::record('backup', 'ok', basename($b['file']) . ' · ' . number_format($b['bytes'] / 1048576, 1) . " MB · {$b['tables']} tabel · {$b['rows']} baris", $start);
+        $say('Backup: ' . basename($b['file']));
+    } catch (Throwable $ex) {
+        System::record('backup', 'error', $ex->getMessage(), $start);
+        fwrite(STDERR, 'Backup gagal: ' . $ex->getMessage() . "\n");
+        exit(1);
+    }
+}
