@@ -119,6 +119,7 @@ foreach ($user['branches'] as $b) {
                     <span class="role-chip"><?= icon('shield') ?><?= e($roleName) ?></span>
                     <a class="menu-row" href="/app/account/password"><?= icon('lock') ?> Ganti password</a>
                     <a class="menu-row" href="/app/account/security"><?= icon('shield') ?> Login 2 langkah</a>
+                    <a class="menu-row" href="/app/account/sessions"><?= icon('clock') ?> Perangkat & sesi</a>
                     <button type="button" class="menu-row" id="pwa-install" hidden><?= icon('download') ?> Pasang aplikasi</button>
                     <form method="post" action="/app/logout">
                         <?= csrf_field() ?>

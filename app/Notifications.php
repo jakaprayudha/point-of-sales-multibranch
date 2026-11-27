@@ -115,6 +115,13 @@ final class Notifications
                     self::notify($companyId, self::locationAdmins((int) $t['to_branch_id'], $actor), 'transfer', "Transfer {$t['transfer_no']} dalam perjalanan", 'Terima barang saat tiba.', "/app/transfers/requests/$id", "trf-d:$id");
                 }
                 break;
+            case 'finance.deposit_created':
+                $d = self::one('SELECT d.deposit_no, d.amount, b.name FROM cash_deposits d JOIN branches b ON b.id = d.branch_id WHERE d.id = ?', [$id]);
+                if ($d) {
+                    self::notify($companyId, self::hoApprovers($companyId, $actor), 'deposit', "Setoran {$d['name']} Rp " . Num::format($d['amount']) . ' menunggu verifikasi',
+                        'Cocokkan dengan mutasi rekening.', '/app/finance/deposits?status=pending', "dep:$id");
+                }
+                break;
             case 'finance.closing_submitted':
                 $c = self::one('SELECT c.closing_date, b.name FROM daily_closings c JOIN branches b ON b.id = c.branch_id WHERE c.id = ?', [$id]);
                 if ($c) {

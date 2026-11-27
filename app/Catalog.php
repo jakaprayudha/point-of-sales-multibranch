@@ -170,6 +170,7 @@ final class Catalog
             'width_cm' => trim((string) ($in['width_cm'] ?? '')),
             'gsm' => trim((string) ($in['gsm'] ?? '')),
             'supplier_name' => trim((string) ($in['supplier_name'] ?? '')),
+            'consignment_supplier_id' => (int) ($in['consignment_supplier_id'] ?? 0) ?: null,
             'description' => trim((string) ($in['description'] ?? '')),
             'sell_mode' => (string) ($in['sell_mode'] ?? 'length'),
             'is_active' => ($in['is_active'] ?? '') === '1' ? 1 : 0,
@@ -188,6 +189,9 @@ final class Catalog
         }
         if ($d['category_id'] !== null && !isset(self::categoryOptions($companyId, false)[$d['category_id']])) {
             $errors['category_id'] = 'Kategori tidak ditemukan.';
+        }
+        if ($d['consignment_supplier_id'] !== null && !Purchasing::findSupplier($companyId, $d['consignment_supplier_id'])) {
+            $errors['consignment_supplier_id'] = 'Supplier tidak ditemukan.';
         }
         foreach (['brand' => 80, 'material' => 120, 'supplier_name' => 120, 'description' => 1000] as $f => $max) {
             if (mb_strlen($d[$f]) > $max) {
@@ -334,6 +338,10 @@ final class Catalog
                         is_active, company_id, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                     ->execute(array_merge($fields, [$companyId, $user['id'], $user['id'], $now, $now]));
                 $id = (int) $pdo->lastInsertId();
+            }
+            // Konsinyasi hanya diubah dari form produk (impor dan pemanggil lain tidak mengirim kolom ini).
+            if (array_key_exists('consignment_supplier_id', $in)) {
+                $pdo->prepare('UPDATE products SET consignment_supplier_id = ? WHERE id = ?')->execute([$d['consignment_supplier_id'], $id]);
             }
             foreach ($variants as $row) {
                 $barcode = $row['barcode'] !== '' ? $row['barcode'] : null;

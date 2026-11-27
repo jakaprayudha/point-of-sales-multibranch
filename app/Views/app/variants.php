@@ -6,6 +6,7 @@
         <h1>Variants</h1>
         <p class="muted">Semua varian (warna, motif, grade) dengan SKU, barcode, harga, dan stok <?= $user['branch'] ? 'di ' . e($user['branch']['name']) : 'di semua lokasi' ?>. Ubah varian melalui halaman produknya.</p>
     </div>
+    <?php if ($user['scope'] === 'company' && Auth::can('products.variants.manage')): ?><div class="title-actions"><a class="btn btn-ghost" href="/app/products/merge"><?= icon('layers') ?> Gabung varian ganda</a></div><?php endif; ?>
 </div>
 <section class="panel">
     <form method="get" action="/app/products/variants" class="filters">

@@ -30,6 +30,7 @@ $chart = $spec['chart'];
     </div>
     <?php if (!$noLocations): ?>
     <div class="title-actions export-actions">
+        <?php if (($module['slug'] ?? '') === 'branches'): ?><a class="btn btn-ghost btn-sm" href="/app/reports/digest"><?= icon('clock') ?> Ringkasan harian</a><?php endif; ?>
         <a class="btn btn-ghost btn-sm" href="<?= e($url(['export' => 'xlsx'])) ?>"><?= icon('files') ?> XLSX</a>
         <a class="btn btn-ghost btn-sm" href="<?= e($url(['export' => 'csv'])) ?>"><?= icon('files') ?> CSV</a>
         <a class="btn btn-ghost btn-sm" href="<?= e($url(['export' => 'pdf'])) ?>" target="_blank" rel="noopener"><?= icon('receipt') ?> PDF</a>

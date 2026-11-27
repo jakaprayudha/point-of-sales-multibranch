@@ -3,6 +3,8 @@
 $f = fn (string $k) => (string) ($old[$k] ?? '');
 $isHo = $user['scope'] === 'company';
 $outstanding = $customer ? $customer['outstanding'] : '0';
+// Tagihan terbuka untuk pesan WhatsApp.
+$openAr = array_values(array_map(fn ($x) => $x + ['open_amount' => bcsub($x['amount'], $x['paid_amount'], 2)], array_filter($ar['receivables'] ?? [], fn ($x) => $x['status'] === 'open')));
 ?>
 <div class="page-title">
     <span class="ico-tile lg store"><?= icon('users') ?></span>
@@ -71,6 +73,11 @@ $outstanding = $customer ? $customer['outstanding'] : '0';
             <p class="muted small">Dialokasikan ke tagihan dengan jatuh tempo paling awal.</p>
         </form>
         <?php endif; ?>
+        <div class="actions-row" style="margin:0 0 12px">
+            <a class="btn btn-ghost btn-sm" href="/app/customers/list/<?= (int) $customer['id'] ?>/statement" target="_blank" rel="noopener"><?= icon('files') ?> Rekening koran</a>
+            <?php if ($customer['email']): ?><form method="post" action="/app/customers/list/<?= (int) $customer['id'] ?>/statement" data-confirm="Kirim rekening koran ke <?= e($customer['email']) ?>?"><?= csrf_field() ?><button class="btn btn-ghost btn-sm" type="submit">Kirim email</button></form><?php endif; ?>
+            <?php if ($customer['phone'] && (float) $outstanding > 0): ?><a class="btn btn-ghost btn-sm" target="_blank" rel="noopener" href="https://wa.me/<?= e(Receipt::waNumber((string) $customer['phone'])) ?>?text=<?= rawurlencode(Statements::message($customer, $openAr, $user['company_name'])) ?>">WhatsApp</a><?php endif; ?>
+        </div>
         <?php if ($ar['receivables']): ?>
         <ul class="doc-list">
             <?php foreach ($ar['receivables'] as $r): if ($r['status'] === 'void') continue; $late = $r['status'] === 'open' && $r['due_date'] < date('Y-m-d'); ?>

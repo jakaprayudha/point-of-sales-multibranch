@@ -34,10 +34,28 @@ try {
         $bday += Loyalty::birthdays((int) $cid);
     }
     $notes[] = "poin kedaluwarsa $exp, voucher ulang tahun $bday";
+    $rem = 0;
+    foreach (db()->query('SELECT id FROM companies WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+        $rem += Statements::remind((int) $cid);
+    }
+    $notes[] = "pengingat piutang $rem";
+    $apr = 0;
+    foreach (db()->query('SELECT id FROM companies WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+        $apr += Forecast::autoRequests((int) $cid);
+    }
+    $notes[] = "PR otomatis $apr";
+    $dg = 0;
+    foreach (db()->query('SELECT id FROM companies WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+        $dg += Digest::send((int) $cid);
+    }
+    $notes[] = "ringkasan pemilik $dg";
+    $notes[] = 'WhatsApp terkirim ' . Messaging::flush(500);
     if (class_exists('Snapshots')) {
         $s = Snapshots::rebuild();
         $notes[] = "ringkasan stok $s baris";
     }
+    $ret = System::retention();
+    $notes[] = "retensi: audit {$ret['audit']}, notifikasi {$ret['notifications']}, WhatsApp {$ret['whatsapp']}, sesi {$ret['sessions']}";
     $c = System::cleanup();
     $notes[] = "dibersihkan: {$c['resets']} token, {$c['attempts']} percobaan login, {$c['sessions']} sesi";
     System::record('cron', 'ok', implode('; ', $notes), $start);

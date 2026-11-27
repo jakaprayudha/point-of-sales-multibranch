@@ -13,8 +13,12 @@ error_reporting(E_ALL);
 ini_set('display_errors', $GLOBALS['config']['debug'] ? '1' : '0');
 ini_set('log_errors', '1');
 // Log error aplikasi di storage/logs (di luar public_html), bukan log bersama milik hosting.
-if (is_dir(__DIR__ . '/../storage/logs') && is_writable(__DIR__ . '/../storage/logs')) {
-    ini_set('error_log', __DIR__ . '/../storage/logs/php-error.log');
+$errorLog = (string) ($GLOBALS['config']['error_log_file'] ?? '') ?: __DIR__ . '/../storage/logs/php-error.log';
+if (!is_dir(dirname($errorLog))) {
+    @mkdir(dirname($errorLog), 0750, true);
+}
+if (is_dir(dirname($errorLog)) && is_writable(dirname($errorLog))) {
+    ini_set('error_log', $errorLog);
 }
 date_default_timezone_set('Asia/Jakarta');
 
@@ -60,4 +64,15 @@ require __DIR__ . '/Offsite.php';
 require __DIR__ . '/Loyalty.php';
 require __DIR__ . '/Promotions.php';
 require __DIR__ . '/Staff.php';
+require __DIR__ . '/Deposits.php';
+require __DIR__ . '/Remnants.php';
+require __DIR__ . '/Statements.php';
+require __DIR__ . '/Messaging.php';
+require __DIR__ . '/Merge.php';
+require __DIR__ . '/Tax.php';
+require __DIR__ . '/Financials.php';
+require __DIR__ . '/Consignment.php';
+require __DIR__ . '/Sessions.php';
+require __DIR__ . '/Digest.php';
+require __DIR__ . '/PublicCatalog.php';
 require __DIR__ . '/view_helpers.php';

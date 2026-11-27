@@ -6,7 +6,7 @@
         <h1>Customer List</h1>
         <p class="muted">Pelanggan retail, grosir, dan reseller dengan kelompok harga, limit kredit, dan riwayat pembelian. POS tetap melayani pelanggan umum tanpa profil.</p>
     </div>
-    <?php if ($canManage): ?><div class="title-actions"><a class="btn btn-primary" href="/app/customers/list/new"><?= icon('plus') ?> Tambah Pelanggan</a></div><?php endif; ?>
+    <?php if ($canManage): ?><div class="title-actions"><?php if ($user['scope'] === 'company'): ?><a class="btn btn-ghost" href="/app/customers/merge"><?= icon('users') ?> Gabung data ganda</a><?php endif; ?><a class="btn btn-primary" href="/app/customers/list/new"><?= icon('plus') ?> Tambah Pelanggan</a></div><?php endif; ?>
 </div>
 <section class="panel">
     <form method="get" action="/app/customers/list" class="filters">

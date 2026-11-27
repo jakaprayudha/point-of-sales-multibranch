@@ -276,15 +276,41 @@ Tambahkan di `config/config.php`:
 ```
 Gunakan kunci API yang hanya boleh menulis/membaca/menghapus di bucket itu. Memulihkan file terenkripsi: `php database/backup.php --decrypt=FILE.sql.gz.enc --out=FILE.sql.gz`, lalu `gunzip -c FILE.sql.gz | mysql -u USER -p NAMA_DB`.
 
+## Penyempurnaan tahap 3
+| Fitur | Keterangan |
+|---|---|
+| Hitung pecahan & setoran bank (`/app/finance/deposits`) | Tutup shift bisa dihitung per pecahan (rinciannya disimpan). Kas belum disetor per cabang; setoran dicatat cabang (maks. kas yang ada), diverifikasi HO dengan mutasi rekening, jurnal Dr Bank / Cr Kas, tampil di tutup harian. |
+| Kain sisa (`/app/inventory/remnants`) | Roll dengan sisa ≤ batas (bawaan 1,5 m) ditandai "Sisa" di POS; menjual seluruh sisa satu roll otomatis mendapat diskon kain sisa (bawaan 30%), divalidasi server. Laporan susut potong per produk. |
+| Label QR roll & rak | Products › Barcode: label roll format QR dan label rak (QR). QR berisi tautan `/app/scan/{kode}`: kamera HP membuka detail roll, isi rak, atau kartu stok; scanner di POS/opname membaca kodenya. |
+| Piutang | Rekening koran pelanggan (cetak/PDF), tagihan publik bertanda tangan `/tagihan/{id}-{tanda tangan}`, kirim email/WhatsApp, pengingat otomatis H-n, jatuh tempo, lewat 7/14/30 hari (sekali per tahap). |
+| WhatsApp ke pelanggan | Gateway Fonnte, Wablas, atau webhook penyedia lain (antrean, dikirim setelah respons, 3× percobaan): struk, pesanan siap diambil, voucher ulang tahun, pengingat tagihan, ringkasan pemilik. Diaktifkan per jenis di Integrations. |
+| Gabung data ganda | Pelanggan (riwayat, piutang, poin, voucher) dan varian (stok, roll, ledger, transaksi, harga) dengan daftar dugaan ganda; sumber dinonaktifkan, tidak dihapus. |
+| PPN & faktur pajak (`/app/finance/tax`) | Untuk PKP: PPN 12% dengan DPP nilai lain 11/12, harga termasuk/tidak termasuk PPN, PPN Keluaran terpisah di jurnal, draf faktur untuk pembeli ber-NPWP, ekspor XML impor Coretax, catat NSFP, cetak draf faktur. **Uji unggah satu file di Coretax dan cocokkan kode satuan sebelum dipakai rutin.** |
+| Laporan keuangan (`/app/reports/financials`) | Laba rugi per bulan (per cabang) dan neraca per tanggal dari jurnal otomatis; saldo awal sebelum memakai Joinner ditampung sebagai "ekuitas awal". Ekspor CSV. |
+| Saran pembelian otomatis | Demand Forecast (gudang): PR otomatis mingguan berisi barang "perlu pesan", menunggu persetujuan HO; tidak dobel selama PR sebelumnya belum diproses. |
+| Konsinyasi (`/app/purchasing/consignment`) | Produk "titipan" diterima tanpa hutang; HPP terjualnya menjadi Hutang konsinyasi; tagihan konsinyasi (terjual − retur) menjadi hutang supplier di Payables. |
+| Perangkat & sesi (`/app/account/sessions`) | Daftar sesi login, keluarkan perangkat lain; HO dapat membatasi akun kantor pusat ke IP/CIDR tertentu (dengan pengaman agar tidak terkunci). |
+| Log & retensi | System Health: log error PHP (dikelompokkan), unduh, putar log. Cron mengarsipkan audit log lama ke CSV.gz lalu menghapusnya, juga notifikasi/WhatsApp/sesi lama (`retention` di config). |
+| Ringkasan harian pemilik (`/app/reports/digest`) | Email/WhatsApp setiap pagi: penjualan vs minggu lalu, laba kotor, biaya, laba operasional, selisih kas, cabang belum tutup, piutang lewat jatuh tempo, stok menipis, persetujuan. |
+| Katalog publik (`/katalog/{kode perusahaan}`) | Produk aktif, foto, harga (opsional), ketersediaan per cabang (Tersedia/Terbatas/Habis atau jumlah), tombol pesan WhatsApp. Tidak diindeks mesin pencari kecuali diizinkan. |
+
+### WhatsApp gateway
+```php
+'whatsapp' => ['provider' => 'fonnte', 'token' => 'TOKEN_FONNTE', 'url' => ''],
+// Wablas: ['provider' => 'wablas', 'token' => 'TOKEN', 'url' => 'https://jkt.wablas.com']
+// Penyedia lain: ['provider' => 'webhook', 'token' => '...', 'url' => 'https://…'] menerima POST JSON {phone, message}
+```
+Setelah diatur, pilih jenis pesan di **Administration › Integrations** dan kirim pesan uji.
+
 ## Pengujian
-Semua uji memakai database terpisah dari `config/config.test.php` (salinan `config.php` dengan `dbname` berakhiran `_test`, `base_url` `http://localhost:8099`, `upload_dir` `storage/uploads-test`, `backup.dir` `storage/backups-test`, dan `payment.qris.provider` `fake`). Database utama tidak pernah disentuh.
+Semua uji memakai database terpisah dari `config/config.test.php` (salinan `config.php` dengan `dbname` berakhiran `_test`, `base_url` `http://localhost:8099`, `upload_dir` `storage/uploads-test`, `backup.dir` `storage/backups-test`, `payment.qris.provider` `fake`, `whatsapp.provider` `fake`, dan `error_log_file` `storage/logs-test/php-error.log`). Database utama tidak pernah disentuh.
 ```bash
 tests/run.sh                 # semua suite (±1 menit): server uji dinyalakan otomatis
 tests/run.sh pos phase7      # suite tertentu
 UPDATE_EXPECTED=1 tests/run.sh pos   # perbarui baseline setelah perubahan perilaku yang disengaja
 tests/bench.sh               # ukur waktu halaman berat (server uji harus jalan)
 ```
-Suite lama (`pos`, `sales`, `products`, `users`, `stock3`, `purch4`) dibandingkan dengan `tests/expected/`; suite `phase5`–`phase8` memeriksa sendiri (±700 pemeriksaan) di atas data transaksi demo 90 hari. Uji browser opsional (Chrome + `websocket-client`): `tests/browser/offline.py` (POS offline), `tests/browser/qris.py` (QRIS dinamis), `tests/browser/csp.py` (pelanggaran CSP/error JS), dan `tests/browser/pwa.py` (PWA & offline). Uji backup offsite memakai server S3 tiruan `tests/fake-s3.php` dan vektor uji resmi AWS SigV4.
+Suite lama (`pos`, `sales`, `products`, `users`, `stock3`, `purch4`) dibandingkan dengan `tests/expected/`; suite `phase5`–`phase9` memeriksa sendiri (±830 pemeriksaan) di atas data transaksi demo 90 hari. Uji browser opsional (Chrome + `websocket-client`): `tests/browser/offline.py` (POS offline), `tests/browser/qris.py` (QRIS dinamis), `tests/browser/csp.py` (pelanggaran CSP/error JS), dan `tests/browser/pwa.py` (PWA & offline). Uji backup offsite memakai server S3 tiruan `tests/fake-s3.php` dan vektor uji resmi AWS SigV4; format gateway WhatsApp diuji dengan `tests/fake-wa.php`.
 
 ## Struktur
 | Folder | Isi | Akses web |

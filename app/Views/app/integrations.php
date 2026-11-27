@@ -103,3 +103,49 @@ $orderStatus = ['open' => ['Menunggu diambil', 'warn'], 'completed' => ['Selesai
     </section>
     <?php endif; ?>
 </div>
+
+<section class="panel" id="whatsapp">
+    <div class="panel-head"><h2>WhatsApp ke pelanggan</h2><span class="badge <?= Messaging::enabled() ? 'ok' : 'off' ?>"><?= Messaging::enabled() ? e(Messaging::PROVIDERS[Messaging::provider()]) : 'Gateway belum diatur' ?></span></div>
+    <?php if (!Messaging::enabled()): ?><p class="small muted">Atur <code>whatsapp</code> di config.php (Fonnte, Wablas, atau webhook penyedia lain) untuk mengirim struk, kabar pesanan siap, voucher ulang tahun, dan pengingat tagihan.</p><?php endif; ?>
+    <?php if ($canManage): ?>
+    <form method="post" action="/app/admin/integrations" class="stack-form">
+        <?= csrf_field() ?><input type="hidden" name="action" value="whatsapp">
+        <div class="chips"><?php foreach (Messaging::KINDS as $k => $label): ?><label class="check"><input type="checkbox" name="wa[]" value="<?= $k ?>"<?= ($waCfg["wa_$k"] ?? '0') === '1' ? ' checked' : '' ?>> <span><?= e($label) ?></span></label><?php endforeach; ?></div>
+        <button class="btn btn-ghost btn-sm" type="submit">Simpan pilihan</button>
+    </form>
+    <?php if (Messaging::enabled()): ?>
+    <form method="post" action="/app/admin/integrations" class="field-row" style="margin-top:12px">
+        <?= csrf_field() ?><input type="hidden" name="action" value="whatsapp_test">
+        <?= form_field('phone', 'Kirim pesan uji ke', 'tel', '', null, ['placeholder' => '0812…', 'maxlength' => 20]) ?>
+        <button class="btn btn-ghost btn-sm" type="submit">Kirim uji</button>
+    </form>
+    <?php endif; ?>
+    <?php endif; ?>
+    <?php if ($waLog): ?>
+    <div class="table-wrap" style="margin-top:14px"><table class="table compact">
+        <thead><tr><th>Waktu</th><th>Nomor</th><th>Jenis</th><th>Status</th></tr></thead>
+        <tbody><?php foreach ($waLog as $m): ?><tr><td class="small nowrap"><?= e(format_datetime($m['created_at'])) ?></td><td class="mono small"><?= e(substr($m['phone'], 0, -4)) ?>••••</td>
+            <td class="small"><?= e(Messaging::KINDS[$m['kind']] ?? $m['kind']) ?></td>
+            <td><span class="badge <?= ['sent' => 'ok', 'failed' => 'bad', 'queued' => 'warn', 'sending' => 'info'][$m['status']] ?? 'off' ?>"><?= e(['sent' => 'Terkirim', 'failed' => 'Gagal', 'queued' => 'Antre', 'sending' => 'Mengirim'][$m['status']] ?? $m['status']) ?></span>
+                <?= $m['error'] ? '<small class="block muted">' . e($m['error']) . '</small>' : '' ?></td></tr><?php endforeach; ?></tbody>
+    </table></div>
+    <?php endif; ?>
+</section>
+
+<section class="panel" id="katalog">
+    <?php $catUrl = rtrim((string) config('base_url'), '/') . '/katalog/' . strtolower((string) db()->query('SELECT code FROM companies WHERE id = ' . (int) $user['company_id'])->fetchColumn()); ?>
+    <div class="panel-head"><h2>Katalog publik</h2><span class="badge <?= $waCfg['catalog_enabled'] === '1' ? 'ok' : 'off' ?>"><?= $waCfg['catalog_enabled'] === '1' ? 'Aktif' : 'Nonaktif' ?></span></div>
+    <p class="small muted">Halaman produk untuk pelanggan grosir dengan ketersediaan per cabang. Bagikan tautan: <?php if ($waCfg['catalog_enabled'] === '1'): ?><a class="mono" href="<?= e($catUrl) ?>" target="_blank" rel="noopener"><?= e($catUrl) ?></a><?php else: ?><span class="mono"><?= e($catUrl) ?></span> (aktifkan dulu)<?php endif; ?></p>
+    <?php if ($canManage): ?>
+    <form method="post" action="/app/admin/integrations" class="stack-form">
+        <?= csrf_field() ?><input type="hidden" name="action" value="catalog">
+        <label class="check"><input type="checkbox" name="catalog_enabled" value="1"<?= $waCfg['catalog_enabled'] === '1' ? ' checked' : '' ?>> <span>Aktifkan katalog publik</span></label>
+        <label class="check"><input type="checkbox" name="catalog_show_prices" value="1"<?= $waCfg['catalog_show_prices'] === '1' ? ' checked' : '' ?>> <span>Tampilkan harga</span></label>
+        <?= form_select('catalog_show_stock', 'Tampilkan stok', PublicCatalog::STOCK_MODES, $waCfg['catalog_show_stock']) ?>
+        <?= form_field('catalog_whatsapp', 'WhatsApp untuk pemesanan', 'tel', $waCfg['catalog_whatsapp'], null, ['placeholder' => '0812…', 'maxlength' => 20]) ?>
+        <label class="check"><input type="checkbox" name="catalog_indexable" value="1"<?= $waCfg['catalog_indexable'] === '1' ? ' checked' : '' ?>> <span>Boleh muncul di mesin pencari</span></label>
+        <button class="btn btn-ghost btn-sm" type="submit">Simpan katalog</button>
+    </form>
+    <?php endif; ?>
+</section>
+

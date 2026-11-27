@@ -283,7 +283,14 @@
     // ------------------------------------------------------------ Pencarian
     var q = $('pos-q'), resultsEl = $('pos-results'), timer = null, searchSeq = 0;
 
+    /** QR label (tautan .../app/scan/KODE) dibaca sebagai kode saja. */
+    function scanCode(text) {
+        var m = /\/app\/scan\/([A-Za-z0-9_.%-]+)/.exec(text || '');
+        return m ? decodeURIComponent(m[1]) : text;
+    }
     function search(text, autoPick) {
+        text = scanCode(text);
+        if (text !== q.value && /\/app\/scan\//.test(q.value)) q.value = text;
         var seq = ++searchSeq;
         if (text.trim() === '') { resultsEl.hidden = true; return Promise.resolve(); }
         return remote('/app/sales/pos/search?q=' + encodeURIComponent(text) + (orderParam ? '&' + orderParam : ''), function () { return localSearch(text); }).then(function (data) {
@@ -393,7 +400,7 @@
                 var pct = Math.max(0, Math.round(left / init * 100));
                 return '<label class="pos-roll' + (left <= 0 ? ' off' : '') + '">' +
                     '<input type="radio" name="roll" value="' + r.id + '"' + (r.id === state.rollId ? ' checked' : '') + (left <= 0 ? ' disabled' : '') + '>' +
-                    '<span class="mono">' + esc(r.code) + '</span><b>' + len(left) + '</b>' +
+                    '<span class="mono">' + esc(r.code) + (r.remnant ? ' <span class="tag warn">Sisa</span>' : '') + '</span><b>' + len(left) + '</b>' +
                     '<span class="meter"><i style="width:' + pct + '%"></i></span>' +
                     '<small>' + esc(r.batch || '') + ' · awal ' + len(init) + '</small></label>';
             }).join('') : '<p class="muted">Tidak ada roll di cabang ini.</p>';
@@ -463,10 +470,21 @@
         if (need > 0) return { error: 'Stok tidak cukup: total sisa semua roll ' + len(mm - need) + '.' };
         var qtyText = decimalStr(milli, decFor(uom));
         var shown = (milli / 1000).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + (uom === 'yd' ? ' yd' : ' m');
-        var tl = priceFor(v.tiers, mm), lp = tl ? tl.price : v.priceInt;
+        var tl = priceFor(v.tiers, mm), lp = tl ? tl.price : v.priceInt, src = tl && tl.price < v.priceInt ? tl.source : '';
+        // Kain sisa: seluruh sisa satu roll pendek (belum terpakai di keranjang) dijual dengan harga kain sisa.
+        var remnant = false;
+        if (v.remnant_pct && allocs.length === 1) {
+            var rr = v.rolls.filter(function (x) { return x.id === allocs[0].roll_id; })[0];
+            var whole = rr && Math.round(parseFloat(rr.remaining) * 1000);
+            if (rr && rr.remnant && mm === whole && rollLeft(rr) === whole) {
+                var rp = Math.round(v.priceInt * (100 - v.remnant_pct) / 100);
+                if (rp < lp) { lp = rp; src = 'kain sisa −' + v.remnant_pct + '%'; }
+                remnant = true;
+            }
+        }
         var baseText = shown + (uom === 'yd' ? ' (' + len(mm) + ')' : '');
-        return { variant_id: v.id, label: v.label, sku: v.sku, sell_mode: 'length', uom: uom, qty: qtyText, mm: mm, tiers: v.tiers, baseText: baseText,
-            price: lp, total: lineTotal(lp, mm), allocs: allocs, source: tl && tl.price < v.priceInt ? tl.source : '',
+        return { variant_id: v.id, label: v.label, sku: v.sku, sell_mode: 'length', uom: uom, qty: qtyText, mm: mm, tiers: v.tiers, baseText: baseText, remnant: remnant, remnantPct: v.remnant_pct || 0,
+            price: lp, total: lineTotal(lp, mm), allocs: allocs, source: src,
             text: baseText + ' × ' + money(lp) + '/m' };
     }
     function updateItem() {
@@ -786,7 +804,7 @@
             discount: String(t.discount),
             lines: state.cart.filter(function (l) { return !l.locked; }).map(function (l) {
                 return {
-                    variant_id: l.variant_id, uom: l.uom, qty: l.qty,
+                    variant_id: l.variant_id, uom: l.uom, qty: l.qty, remnant: !!l.remnant,
                     rolls: l.allocs.map(function (a) { return { roll_id: a.roll_id, length: decimalStr(a.mm, 3) }; })
                 };
             }),
@@ -937,6 +955,10 @@
                 l.tiers = info.tiers;
                 l.price = tp ? tp.price : info.base;
                 l.source = tp && tp.price < info.base ? tp.source : '';
+                if (l.remnant && l.remnantPct) {
+                    var rp = Math.round(info.base * (100 - l.remnantPct) / 100);
+                    if (rp < l.price) { l.price = rp; l.source = 'kain sisa −' + l.remnantPct + '%'; }
+                }
                 l.total = l.sell_mode === 'length' ? lineTotal(l.price, l.mm) : l.price * l.pcs;
                 l.text = l.baseText + ' × ' + money(l.price) + (l.sell_mode === 'length' ? '/m' : '');
             });
@@ -980,6 +1002,9 @@
 
     loadOrder();
     renderCart();
+    // Dibuka dari pindai QR (/app/scan → /app/sales/pos?q=KODE).
+    var startQ = new URLSearchParams(location.search).get('q');
+    if (startQ) { q.value = startQ; search(startQ, true); }
     renderNet();
     loadPack().then(countQueue).then(syncQueue);
 })();

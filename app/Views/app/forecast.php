@@ -75,3 +75,17 @@ $firstFc = array_key_first($fc['projection']);
     <p class="report-note"><?= icon('alert') ?><span>Safety stock = 1,65 × simpangan baku harian × √lead time (layanan ±95%). Saran = kebutuhan (lead time + 7 hari tinjau) + safety stock − (tersedia + sedang datang), dibulatkan ke 50 m untuk kain dan 10 pcs untuk aksesori. Kosongkan jumlah untuk melewati barang.</span></p>
     <?php endif; ?>
 </form>
+
+<?php if ($user['scope'] === 'company' && Auth::can('purchasing.requests.manage')): $ac = Settings::all((int) $user['company_id']); ?>
+<section class="panel">
+    <div class="panel-head"><h2>Saran pembelian otomatis</h2></div>
+    <form method="post" action="/app/inventory/forecast?horizon=<?= $horizon ?>" class="field-row">
+        <?= csrf_field() ?><input type="hidden" name="action" value="auto_pr">
+        <label class="check"><input type="checkbox" name="auto_pr_enabled" value="1"<?= $ac['auto_pr_enabled'] === '1' ? ' checked' : '' ?>> <span>Buat Purchase Request otomatis per gudang setiap minggu</span></label>
+        <?= form_select('auto_pr_weekday', 'Hari', array_combine(range(1, 7), ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu', 'Minggu']), $ac['auto_pr_weekday']) ?>
+        <button class="btn btn-ghost" type="submit">Simpan</button>
+    </form>
+    <p class="small muted">Cron harian membuat PR pada hari terpilih berisi barang berstatus "perlu pesan" dengan jumlah saran, lalu memberi tahu kantor pusat untuk persetujuan. Tidak dibuat lagi selama PR otomatis sebelumnya belum diproses.</p>
+</section>
+<?php endif; ?>
+

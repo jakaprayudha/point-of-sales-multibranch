@@ -52,6 +52,15 @@ $hasDp = (float) $order['dp_amount'] > 0; ?>
                 <?php if ($order['status'] === 'open'): ?><div><dt>Sisa dibayar saat ambil</dt><dd>Rp <?= Num::format(bcsub($order['subtotal'], $order['dp_amount'], 2)) ?></dd></div><?php endif; ?>
             </dl>
         </section>
+        <?php if ($order['status'] === 'open' && $inBranch && Auth::can('sales.orders.manage')): ?>
+        <section class="panel">
+            <div class="panel-head"><h2>Siap diambil</h2><?php if ($order['ready_at']): ?><span class="badge ok">Sejak <?= e(format_datetime($order['ready_at'])) ?></span><?php endif; ?></div>
+            <form method="post" action="/app/sales/orders/<?= (int) $order['id'] ?>">
+                <?= csrf_field() ?><input type="hidden" name="action" value="ready">
+                <button class="btn btn-ghost btn-block" type="submit"><?= icon('check') ?> <?= $order['ready_at'] ? 'Kabari lagi' : 'Tandai siap diambil' ?><?= Messaging::wants((int) $user['company_id'], 'order_ready') && $order['customer_phone'] ? ' + WhatsApp' : '' ?></button>
+            </form>
+        </section>
+        <?php endif; ?>
         <?php if ($order['status'] === 'open'): ?>
         <section class="panel">
             <div class="panel-head"><h2>Batalkan pesanan</h2></div>

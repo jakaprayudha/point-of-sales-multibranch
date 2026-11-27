@@ -32,6 +32,7 @@ $rowErrors = $form['row_errors'] ?? [];
             <?= form_field('width_cm', 'Lebar kain, cm (opsional)', 'text', $val('width_cm') !== '' ? rtrim(rtrim($val('width_cm'), '0'), '.') : '', $errors['width_cm'] ?? null, ['inputmode' => 'decimal', 'placeholder' => '150']) ?>
             <?= form_field('gsm', 'Berat GSM (opsional)', 'text', $val('gsm') !== '' ? rtrim(rtrim($val('gsm'), '0'), '.') : '', $errors['gsm'] ?? null, ['inputmode' => 'decimal', 'placeholder' => '120']) ?>
             <?= form_field('supplier_name', 'Supplier utama (opsional)', 'text', $val('supplier_name'), $errors['supplier_name'] ?? null, ['maxlength' => 120], 'Akan terhubung ke data supplier pada modul Purchasing.') ?>
+            <?= form_select('consignment_supplier_id', 'Barang titipan (konsinyasi) dari', array_column(Purchasing::suppliers((int) $user['company_id']), 'name', 'id'), $val('consignment_supplier_id'), $errors['consignment_supplier_id'] ?? null, 'Bukan barang titipan (milik sendiri)') ?>
             <div class="field"><label for="f_description">Deskripsi (opsional)</label><textarea id="f_description" name="description" rows="3" maxlength="1000"><?= e($val('description')) ?></textarea></div>
         </section>
         <div class="stack">

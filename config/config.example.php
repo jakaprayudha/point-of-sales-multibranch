@@ -58,6 +58,15 @@ return [
         'qris' => ['provider' => '', 'server_key' => '', 'production' => false, 'acquirer' => 'gopay'],
     ],
 
+    // WhatsApp ke pelanggan lewat gateway. provider: '' (nonaktif), 'fonnte', 'wablas', 'webhook', atau 'fake' (uji).
+    // Fonnte: token dari dashboard Fonnte. Wablas: token dan url server (mis. https://jkt.wablas.com).
+    // Webhook: url penyedia lain yang menerima POST JSON {phone, message} dengan header Authorization: Bearer token.
+    // Pilih jenis pesan yang dikirim di Administration › Integrations.
+    'whatsapp' => ['provider' => '', 'token' => '', 'url' => ''],
+
+    // Retensi data (cron harian): audit log diarsipkan ke backup.dir/archive lalu dihapus; data sementara lama dihapus.
+    'retention' => ['audit_days' => 730, 'notifications_days' => 180, 'whatsapp_days' => 180, 'sessions_days' => 90],
+
     // Backup database (php database/backup.php atau cron harian). Kosongkan dir untuk storage/backups.
     'backup' => [
         'enabled' => true,

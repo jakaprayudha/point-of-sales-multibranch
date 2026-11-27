@@ -244,7 +244,21 @@ if ($path === '/app/products/barcode' || $path === '/app/products/barcode/print'
         $labels = [];
         $qty = is_array($_POST['qty'] ?? null) ? $_POST['qty'] : [];
         $ids = array_filter(array_map('intval', array_keys(array_filter($qty, fn ($n) => (int) $n > 0))));
-        if (input('kind') === 'roll') {
+        $qr = input('format') === 'qr' || input('kind') === 'bin';
+        $scanUrl = fn (string $code) => rtrim((string) config('base_url'), '/') . '/app/scan/' . rawurlencode($code);
+        if (input('kind') === 'bin') {
+            $binIds = array_map('intval', is_array($_POST['bin'] ?? null) ? $_POST['bin'] : []);
+            $locIds = array_map('intval', array_keys($user['branches']));
+            if ($binIds && $locIds) {
+                $stmt = db()->prepare('SELECT wb.code, wb.zone, b.code AS loc, b.name AS loc_name FROM warehouse_bins wb JOIN branches b ON b.id = wb.branch_id
+                    WHERE wb.company_id = ? AND wb.id IN (' . implode(',', array_fill(0, count($binIds), '?')) . ') AND wb.branch_id IN (' . implode(',', $locIds) . ') ORDER BY wb.code');
+                $stmt->execute(array_merge([$companyId], $binIds));
+                foreach ($stmt->fetchAll() as $bn) {
+                    $labels[] = ['code' => $bn['code'], 'title' => 'RAK', 'sub' => $bn['loc_name'] . ($bn['zone'] ? ' · zona ' . $bn['zone'] : ''), 'price' => null,
+                        'qr' => $scanUrl($bn['code']), 'big' => true];
+                }
+            }
+        } elseif (input('kind') === 'roll') {
             $rollIds = array_map('intval', is_array($_POST['roll'] ?? null) ? $_POST['roll'] : []);
             if ($rollIds) {
                 $stmt = db()->prepare('SELECT r.roll_code, r.batch, r.remaining_length, v.sku, v.color_name, v.pattern, p.name, b.code AS loc
@@ -253,7 +267,8 @@ if ($path === '/app/products/barcode' || $path === '/app/products/barcode/print'
                 $stmt->execute(array_merge([$companyId], $rollIds));
                 foreach ($stmt->fetchAll() as $r) {
                     $labels[] = ['code' => $r['roll_code'], 'title' => trim($r['name'] . ' ' . $r['color_name'] . ' ' . ($r['pattern'] ?? '')),
-                        'sub' => $r['sku'] . ' · ' . Num::length($r['remaining_length']) . ' m' . ($r['batch'] ? ' · ' . $r['batch'] : ''), 'price' => null];
+                        'sub' => $r['sku'] . ' · ' . Num::length($r['remaining_length']) . ' m' . ($r['batch'] ? ' · ' . $r['batch'] : ''), 'price' => null,
+                        'qr' => $qr ? $scanUrl($r['roll_code']) : null];
                 }
             }
         } elseif ($ids) {
@@ -270,13 +285,13 @@ if ($path === '/app/products/barcode' || $path === '/app/products/barcode/print'
         }
         if (!$labels) {
             flash('error', 'Pilih minimal satu label untuk dicetak.');
-            redirect('/app/products/barcode' . (input('kind') === 'roll' ? '?tab=roll' : ''));
+            redirect('/app/products/barcode' . (in_array(input('kind'), ['roll', 'bin'], true) ? '?tab=' . input('kind') : ''));
         }
         render('app/labels', ['title' => 'Cetak Label'], compact('labels', 'size', 'showPrice'), 200, 'app/labels-layout');
         exit;
     }
 
-    $tab = ($_GET['tab'] ?? '') === 'roll' ? 'roll' : 'variant';
+    $tab = in_array($_GET['tab'] ?? '', ['roll', 'bin'], true) ? (string) $_GET['tab'] : 'variant';
     $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 60);
     $like = '%' . addcslashes($q, '%_\\') . '%';
     if ($tab === 'variant') {
@@ -284,6 +299,15 @@ if ($path === '/app/products/barcode' || $path === '/app/products/barcode/print'
             JOIN products p ON p.id = v.product_id WHERE v.company_id = ? AND v.is_active = 1 AND p.is_active = 1'
             . ($q !== '' ? ' AND (v.sku LIKE ? OR v.barcode = ? OR p.name LIKE ? OR v.color_name LIKE ?)' : '') . ' ORDER BY p.name, v.color_name LIMIT 300');
         $stmt->execute($q !== '' ? [$companyId, $like, $q, $like, $like] : [$companyId]);
+        $items = $stmt->fetchAll();
+    } elseif ($tab === 'bin') {
+        $locIds = $user['branch'] ? [(int) $user['branch']['id']] : array_map('intval', array_keys($user['branches']));
+        $in = $locIds ? implode(',', $locIds) : '0';
+        $stmt = db()->prepare("SELECT wb.id, wb.code, wb.zone, b.name AS loc, (SELECT COUNT(*) FROM rolls r WHERE r.branch_id = wb.branch_id AND r.bin_location = wb.code
+                AND r.remaining_length > 0 AND r.status NOT IN ('empty','lost')) AS rolls
+            FROM warehouse_bins wb JOIN branches b ON b.id = wb.branch_id WHERE wb.company_id = ? AND wb.branch_id IN ($in) AND wb.is_active = 1"
+            . ($q !== '' ? ' AND wb.code LIKE ?' : '') . ' ORDER BY b.name, wb.code LIMIT 500');
+        $stmt->execute($q !== '' ? [$companyId, $like] : [$companyId]);
         $items = $stmt->fetchAll();
     } else {
         $locIds = $user['branch'] ? [(int) $user['branch']['id']] : array_keys($user['branches']);

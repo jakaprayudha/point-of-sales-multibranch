@@ -13,6 +13,18 @@ if ($path === '/app/inventory/forecast') {
     $branch = Company::findBranch($companyId, (int) $user['branch']['id']);
     $isStore = Company::kind($branch['type']) === 'store';
     $horizon = in_array((int) ($_GET['horizon'] ?? 14), [7, 14, 30], true) ? (int) ($_GET['horizon'] ?? 14) : 14;
+    if ($method === 'POST' && input('action') === 'auto_pr') {
+        if ($user['scope'] !== 'company' || !Auth::can('purchasing.requests.manage')) {
+            $deny($user, $module);
+        }
+        $day = (int) input('auto_pr_weekday');
+        $changed = Settings::save($companyId, ['auto_pr_enabled' => input('auto_pr_enabled') === '1' ? '1' : '0', 'auto_pr_weekday' => (string) ($day >= 1 && $day <= 7 ? $day : 1)], (int) $user['id']);
+        if ($changed) {
+            Audit::log('purchasing.auto_pr_settings', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
+        }
+        flash('success', 'Pengaturan saran pembelian otomatis disimpan.');
+        redirect('/app/inventory/forecast?horizon=' . $horizon);
+    }
     if ($method === 'POST') {
         $pick = array_filter(is_array($_POST['qty'] ?? null) ? $_POST['qty'] : [], fn ($q) => trim((string) $q) !== '' && (float) str_replace(',', '.', (string) $q) > 0);
         try {
@@ -225,6 +237,40 @@ if ($path === '/app/admin/integrations') {
                 Audit::log('company.api_key_revoked', $companyId, (int) $user['id'], 'api_key', input('id'));
                 flash('success', 'Kunci API dicabut. Aplikasi yang memakainya tidak dapat mengakses lagi.');
                 redirect('/app/admin/integrations');
+            } elseif ($action === 'whatsapp') {
+                $vals = [];
+                foreach (array_keys(Messaging::KINDS) as $k) {
+                    $vals["wa_$k"] = in_array($k, (array) ($_POST['wa'] ?? []), true) ? '1' : '0';
+                }
+                $changed = Settings::save($companyId, $vals, (int) $user['id']);
+                if ($changed) {
+                    Audit::log('admin.whatsapp_updated', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
+                }
+                flash('success', 'Pengaturan WhatsApp disimpan.');
+                redirect('/app/admin/integrations#whatsapp');
+            } elseif ($action === 'catalog') {
+                $mode = input('catalog_show_stock');
+                $wa = trim(input('catalog_whatsapp'));
+                if (!isset(PublicCatalog::STOCK_MODES[$mode])) {
+                    throw new PosError('Pilih tampilan stok.');
+                }
+                if ($wa !== '' && !Messaging::normalize($wa)) {
+                    throw new PosError('Nomor WhatsApp katalog tidak valid.');
+                }
+                $changed = Settings::save($companyId, ['catalog_enabled' => input('catalog_enabled') === '1' ? '1' : '0', 'catalog_show_prices' => input('catalog_show_prices') === '1' ? '1' : '0',
+                    'catalog_show_stock' => $mode, 'catalog_whatsapp' => $wa, 'catalog_indexable' => input('catalog_indexable') === '1' ? '1' : '0'], (int) $user['id']);
+                if ($changed) {
+                    Audit::log('admin.catalog_updated', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
+                }
+                flash('success', 'Pengaturan katalog publik disimpan.');
+                redirect('/app/admin/integrations#katalog');
+            } elseif ($action === 'whatsapp_test') {
+                if (!Messaging::send($companyId, input('phone'), 'Tes WhatsApp dari ' . $user['company_name'] . ' (Joinner POS).', 'test')) {
+                    throw new PosError('Gateway belum diatur atau nomor tidak valid.');
+                }
+                Messaging::flush(5);
+                flash('success', 'Pesan uji diproses. Lihat status di riwayat.');
+                redirect('/app/admin/integrations#whatsapp');
             } elseif ($action === 'import') {
                 $file = $_FILES['file'] ?? null;
                 if (!$file || $file['error'] !== UPLOAD_ERR_OK || $file['size'] > 2 * 1024 * 1024) {
@@ -250,7 +296,9 @@ if ($path === '/app/admin/integrations') {
     $stmt->execute([$companyId]);
     $orders = $stmt->fetchAll();
     $baseUrl = rtrim((string) config('base_url', ''), '/') ?: ((isset($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
-    $appPage('integrations', $module['label'], compact('user', 'module', 'keys', 'stores', 'orders', 'newKey', 'importResult', 'canManage', 'baseUrl'));
+    $waLog = Messaging::recent($companyId);
+    $waCfg = Settings::all($companyId);
+    $appPage('integrations', $module['label'], compact('user', 'module', 'keys', 'stores', 'orders', 'newKey', 'importResult', 'canManage', 'baseUrl', 'waLog', 'waCfg'));
 }
 
 // ---------------------------------------------------------------- Purchase Returns (retur ke supplier)
@@ -539,4 +587,350 @@ if ($path === '/app/reports/staff') {
             'Komisi dasar ' . $rates['base'] . '% · bonus target ' . $rates['bonus'] . '%']);
     }
     $appPage('staff', $module['label'], compact('user', 'module', 'period', 'rows', 'rates', 'stores', 'branchId', 'selfOnly', 'edit'));
+}
+
+// ---------------------------------------------------------------- Setoran bank
+if ($path === '/app/finance/deposits') {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('finance', 'deposits');
+    if ($method === 'POST') {
+        try {
+            if (!$canManage) {
+                throw new PosError('Anda tidak memiliki izin mengelola setoran.');
+            }
+            $action = input('action');
+            if ($action === 'create') {
+                if (!$user['branch'] || Company::kind($user['branch']['type']) !== 'store') {
+                    throw new PosError('Pilih cabang di topbar untuk mencatat setoran.');
+                }
+                $r = Deposits::create($user, Company::findBranch($companyId, (int) $user['branch']['id']), $_POST);
+                Audit::log('finance.deposit_created', $companyId, (int) $user['id'], 'deposit', (string) $r['id'], ['deposit_no' => $r['deposit_no'], 'amount' => $r['amount']]);
+                flash('success', "Setoran {$r['deposit_no']} dicatat. Menunggu verifikasi kantor pusat.");
+            } else {
+                $d = Deposits::decide($user, (int) input('id'), $action, input('verify_note'));
+                Audit::log($d['new_status'] === 'verified' ? 'finance.deposit_verified' : 'finance.deposit_voided', $companyId, (int) $user['id'], 'deposit', (string) $d['id'],
+                    ['deposit_no' => $d['deposit_no'], 'note' => input('verify_note')]);
+                flash('success', "Setoran {$d['deposit_no']} " . ($d['new_status'] === 'verified' ? 'diverifikasi.' : 'dibatalkan.'));
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/finance/deposits' . (isset($_GET['status']) ? '?status=' . urlencode((string) $_GET['status']) : ''));
+    }
+    $f = Reports::filter($_GET + ['range' => '30d'], $user, $scope, 'store');
+    $status = (string) ($_GET['status'] ?? '');
+    $rows = Deposits::list($companyId, $f['branches'], $f['from'], $f['to'], $status);
+    $balances = [];
+    foreach ($f['branches'] as $bid) {
+        $b = $user['branches'][$bid] ?? null;
+        if ($b && Company::kind($b['type']) === 'store') {
+            $balances[] = ['name' => $b['name'], 'code' => $b['code'], 'amount' => Deposits::undeposited($companyId, (int) $bid)];
+        }
+    }
+    $appPage('deposits', $module['label'], compact('user', 'module', 'f', 'status', 'rows', 'balances', 'canManage'));
+}
+
+// ---------------------------------------------------------------- Kain sisa & susut potong
+if ($path === '/app/inventory/remnants') {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('inventory', 'remnants');
+    $edit = $canManage && $user['scope'] === 'company';
+    if ($method === 'POST') {
+        if (!$edit) {
+            $deny($user, $module);
+        }
+        try {
+            $changed = Remnants::saveConfig($companyId, $_POST, (int) $user['id']);
+            if ($changed) {
+                Audit::log('inventory.remnant_settings', $companyId, (int) $user['id'], 'settings', null, ['max' => input('remnant_max_length'), 'pct' => input('remnant_discount_pct')]);
+            }
+            flash('success', $changed ? 'Pengaturan kain sisa disimpan.' : 'Tidak ada perubahan.');
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/inventory/remnants');
+    }
+    $f = Reports::filter($_GET + ['range' => '30d'], $user, $scope);
+    $cfg = Remnants::config($companyId);
+    $rows = Remnants::list($companyId, $f['branches']);
+    $shrink = Remnants::shrinkage($companyId, $f['branches'], $f['from'], $f['to']);
+    $appPage('remnants', $module['label'], compact('user', 'module', 'f', 'cfg', 'rows', 'shrink', 'edit'));
+}
+
+// ---------------------------------------------------------------- Pindai kode (QR label roll/rak, barcode varian)
+if (preg_match('#^/app/scan/([A-Za-z0-9_.-]{1,60})$#', $path, $scm) || $path === '/app/scan') {
+    $user = $requireAuth();
+    $companyId = (int) $user['company_id'];
+    $code = strtoupper(trim((string) ($scm[1] ?? ($_GET['c'] ?? ''))));
+    $locIds = array_map('intval', array_keys($user['branches']));
+    $inLoc = $locIds ? implode(',', $locIds) : '0';
+    $bin = null;
+    $rolls = [];
+    if ($code !== '' && $companyId) {
+        $stmt = db()->prepare("SELECT id FROM rolls WHERE company_id = ? AND roll_code = ? AND branch_id IN ($inLoc)");
+        $stmt->execute([$companyId, $code]);
+        if ($rid = (int) $stmt->fetchColumn()) {
+            if (Auth::can('inventory.rolls.view')) {
+                redirect("/app/inventory/rolls/$rid");
+            }
+            if (Auth::can('sales.pos.view')) {
+                redirect('/app/sales/pos?q=' . rawurlencode($code));
+            }
+        }
+        $stmt = db()->prepare("SELECT wb.*, b.name AS branch_name FROM warehouse_bins wb JOIN branches b ON b.id = wb.branch_id
+            WHERE wb.company_id = ? AND wb.code = ? AND wb.branch_id IN ($inLoc) ORDER BY wb.branch_id = ? DESC LIMIT 1");
+        $stmt->execute([$companyId, $code, (int) ($user['branch']['id'] ?? 0)]);
+        if ($bin = $stmt->fetch() ?: null) {
+            $stmt = db()->prepare("SELECT r.id, r.roll_code, r.remaining_length, r.status, v.sku, v.color_name, p.name FROM rolls r JOIN product_variants v ON v.id = r.variant_id
+                JOIN products p ON p.id = v.product_id WHERE r.branch_id = ? AND r.bin_location = ? AND r.remaining_length > 0 AND r.status NOT IN ('empty', 'lost') ORDER BY p.name, r.roll_code");
+            $stmt->execute([$bin['branch_id'], $bin['code']]);
+            $rolls = $stmt->fetchAll();
+        } else {
+            $stmt = db()->prepare('SELECT id FROM product_variants WHERE company_id = ? AND (sku = ? OR barcode = ?) LIMIT 1');
+            $stmt->execute([$companyId, $code, $code]);
+            if (($vid = (int) $stmt->fetchColumn()) && Auth::can('inventory.ledger.view')) {
+                redirect("/app/inventory/ledger?variant=$vid");
+            }
+        }
+    }
+    $appPage('scan', 'Pindai Kode', ['user' => $user, 'module' => null, 'code' => $code, 'bin' => $bin, 'rolls' => $rolls], $code !== '' && !$bin ? 404 : 200);
+}
+
+// ---------------------------------------------------------------- Gabung data ganda (pelanggan, varian)
+if ($path === '/app/customers/merge' || $path === '/app/products/merge') {
+    $kind = $path === '/app/customers/merge' ? 'customer' : 'variant';
+    [$user, $module, $companyId, $canManage] = $kind === 'customer' ? $opsContext('customers', 'list') : $opsContext('products', 'variants');
+    if (!$canManage || $user['scope'] !== 'company') {
+        $deny($user, $module);
+    }
+    if ($method === 'POST') {
+        try {
+            $find = function (string $code) use ($kind, $companyId): int {
+                $code = strtoupper(trim($code));
+                $s = db()->prepare($kind === 'customer' ? 'SELECT id FROM customers WHERE company_id = ? AND code = ?' : 'SELECT id FROM product_variants WHERE company_id = ? AND sku = ?');
+                $s->execute([$companyId, $code]);
+                return (int) $s->fetchColumn() ?: throw new PosError(($kind === 'customer' ? 'Kode pelanggan ' : 'SKU ') . "$code tidak ditemukan.");
+            };
+            $src = (int) input('source_id') ?: $find(input('source'));
+            $dst = (int) input('target_id') ?: $find(input('target'));
+            if ($kind === 'customer') {
+                $r = Merge::customers($user, $src, $dst);
+                Audit::log('customers.merged', $companyId, (int) $user['id'], 'customer', (string) $dst, ['source' => $r['source']['code'], 'target' => $r['target']['code'], 'moved' => $r['moved']]);
+                flash('success', "Pelanggan {$r['source']['code']} digabung ke {$r['target']['code']} {$r['target']['name']}.");
+            } else {
+                $r = Merge::variants($user, $src, $dst);
+                Audit::log('products.variants_merged', $companyId, (int) $user['id'], 'variant', (string) $dst, ['source' => $r['source']['sku'], 'target' => $r['target']['sku'], 'moved' => $r['moved']]);
+                flash('success', "Varian {$r['source']['sku']} digabung ke {$r['target']['sku']}.");
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect($path);
+    }
+    $groups = $kind === 'customer' ? Merge::customerDuplicates($companyId) : Merge::variantDuplicates($companyId);
+    $appPage('merge', $kind === 'customer' ? 'Gabung Pelanggan' : 'Gabung Varian', compact('user', 'module', 'kind', 'groups'));
+}
+
+// ---------------------------------------------------------------- PPN & faktur pajak
+if ($path === '/app/finance/tax' || preg_match('#^/app/finance/tax/(\d+)$#', $path, $txm)) {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('finance', 'tax');
+    $edit = $canManage && $user['scope'] === 'company';
+    if (isset($txm[1])) {
+        $inv = Tax::find($companyId, (int) $txm[1]) ?? $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
+        render('app/tax-invoice', ['title' => 'Faktur pajak ' . $inv['sale_no']], ['inv' => $inv, 'cfg' => Settings::all($companyId), 'company' => $user['company_name']], 200, 'app/doc-layout');
+        exit;
+    }
+    $f = Reports::filter($_GET + ['range' => 'mtd'], $user, $scope);
+    if ($method === 'POST') {
+        if (!$edit) {
+            $deny($user, $module);
+        }
+        try {
+            $action = input('action');
+            if ($action === 'settings') {
+                $rate = Num::parse(input('vat_rate'), 2);
+                if ($rate === null || bccomp($rate, '50', 2) > 0) {
+                    throw new PosError('Tarif PPN 0–50%.');
+                }
+                foreach (['vat_unit_m', 'vat_unit_pcs'] as $k) {
+                    if (!preg_match('/^[A-Za-z0-9.]{1,20}$/D', input($k))) {
+                        throw new PosError('Kode satuan Coretax tidak valid (mis. UM.0013).');
+                    }
+                }
+                $changed = Settings::save($companyId, ['vat_pkp' => input('vat_pkp') === '1' ? '1' : '0', 'vat_rate' => rtrim(rtrim($rate, '0'), '.') ?: '0',
+                    'vat_dpp_other' => input('vat_dpp_other') === '1' ? '1' : '0', 'vat_price_includes' => input('vat_price_includes') === '1' ? '1' : '0',
+                    'vat_unit_m' => input('vat_unit_m'), 'vat_unit_pcs' => input('vat_unit_pcs')], (int) $user['id']);
+                if ($changed) {
+                    Audit::log('finance.tax_settings', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
+                }
+                flash('success', 'Pengaturan PPN disimpan.');
+            } elseif ($action === 'create') {
+                $n = Tax::create($user, is_array($_POST['sale'] ?? null) ? $_POST['sale'] : []);
+                Audit::log('finance.tax_invoices_created', $companyId, (int) $user['id'], 'tax_invoice', null, ['count' => $n]);
+                flash($n ? 'success' : 'info', $n ? "$n draf faktur dibuat." : 'Tidak ada penjualan baru yang dipilih.');
+            } elseif ($action === 'export') {
+                $ids = array_map('intval', is_array($_POST['inv'] ?? null) ? $_POST['inv'] : []);
+                if (!$ids) {
+                    throw new PosError('Pilih faktur yang akan diekspor.');
+                }
+                $xml = Tax::coretaxXml($companyId, $ids);
+                $in = implode(',', array_fill(0, count($ids), '?'));
+                db()->prepare("UPDATE tax_invoices SET status = 'exported', exported_at = ?, updated_at = ? WHERE company_id = ? AND status = 'draft' AND id IN ($in)")
+                    ->execute(array_merge([now(), now(), $companyId], $ids));
+                Audit::log('finance.tax_exported', $companyId, (int) $user['id'], 'tax_invoice', null, ['ids' => $ids]);
+                header('Content-Type: application/xml; charset=utf-8');
+                header('Content-Disposition: attachment; filename="coretax-faktur-' . date('Ymd-His', clock()) . '.xml"');
+                echo $xml;
+                exit;
+            } elseif ($action === 'nsfp') {
+                Tax::setNsfp($user, (int) input('id'), input('nsfp'));
+                Audit::log('finance.tax_nsfp', $companyId, (int) $user['id'], 'tax_invoice', input('id'), ['nsfp' => input('nsfp')]);
+                flash('success', 'NSFP dicatat.');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/finance/tax?' . http_build_query(array_filter(['range' => $_GET['range'] ?? null, 'from' => $_GET['from'] ?? null, 'to' => $_GET['to'] ?? null])));
+    }
+    $cfg = Settings::all($companyId);
+    $pkp = Tax::pkp($companyId);
+    $summary = $pkp ? Tax::summary($companyId, $f['from'], $f['to']) : null;
+    $eligible = $pkp ? Tax::eligible($companyId, $f['from'], $f['to']) : [];
+    $invoices = Tax::list($companyId, $f['from'], $f['to']);
+    $appPage('tax', $module['label'], compact('user', 'module', 'f', 'cfg', 'pkp', 'summary', 'eligible', 'invoices', 'edit'));
+}
+
+// ---------------------------------------------------------------- Laba rugi & neraca
+if ($path === '/app/reports/financials') {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('reports', 'financials');
+    $f = Reports::filter($_GET + ['range' => 'ytd'], $user, $scope);
+    $view = ($_GET['view'] ?? '') === 'balance' ? 'balance' : 'pl';
+    if ($view === 'pl') {
+        // Maksimal 12 bulan per tampilan.
+        $from = max($f['from'], date('Y-m-01', strtotime($f['to'] . ' -11 months')));
+        $pl = Financials::profitLoss($companyId, $f['branches'], $from, $f['to']);
+        if (($_GET['export'] ?? '') === 'csv') {
+            $cols = [['code', 'Kode', 'text'], ['name', 'Akun', 'text']];
+            foreach ($pl['months'] as $m) {
+                $cols[] = [$m, $m, 'money'];
+            }
+            $rows = [];
+            foreach ($pl['rows'] as $code => $r) {
+                $rows[] = ['code' => $code, 'name' => Financials::CLASSES[$r['class']] . ' · ' . $r['name']] + $r['m'];
+            }
+            foreach (['4' => 'Total pendapatan', '5' => 'Total harga pokok', 'gross' => 'Laba kotor', '6' => 'Total beban', 'net' => 'Laba bersih'] as $k => $label) {
+                $rows[] = ['code' => '', 'name' => $label] + $pl['totals'][$k];
+            }
+            Audit::log('reports.exported', $companyId, (int) $user['id'], 'report', 'profit_loss', ['format' => 'csv', 'from' => $from, 'to' => $f['to']]);
+            Export::csv(['columns' => $cols, 'rows' => $rows, 'totals' => []], 'joinner-laba-rugi-' . str_replace('-', '', $from) . '-' . str_replace('-', '', $f['to']),
+                [$user['company_name'] . ' · Laba rugi', 'Periode ' . format_date($from) . ' – ' . format_date($f['to'])]);
+        }
+        $data = compact('pl', 'from');
+    } else {
+        $data = ['bs' => Financials::balanceSheet($companyId, $f['branches'], $f['to'])];
+    }
+    $appPage('financials', $module['label'], compact('user', 'module', 'f', 'view') + $data);
+}
+
+// ---------------------------------------------------------------- Konsinyasi (barang titipan)
+if ($path === '/app/purchasing/consignment') {
+    [$user, $module, $companyId, $canManage] = $opsContext('purchasing', 'consignment');
+    $edit = $canManage && $user['scope'] === 'company';
+    $sid = (int) ($_REQUEST['supplier'] ?? 0);
+    $to = preg_match('/^\d{4}-\d{2}-\d{2}$/D', (string) ($_REQUEST['to'] ?? '')) ? min((string) $_REQUEST['to'], today()) : today();
+    if ($method === 'POST') {
+        try {
+            if (!$edit) {
+                throw new PosError('Tagihan konsinyasi dibuat kantor pusat.');
+            }
+            $r = Consignment::settle($user, $sid, $to);
+            Audit::log('purchasing.consignment_settled', $companyId, (int) $user['id'], 'consignment', (string) $r['id'], ['no' => $r['no'], 'amount' => $r['amount'], 'supplier' => $r['supplier']['code']]);
+            flash('success', "Tagihan konsinyasi {$r['no']} Rp " . Num::format($r['amount']) . " dibuat dan menjadi hutang {$r['supplier']['name']}.");
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/purchasing/consignment?supplier=' . $sid);
+    }
+    $suppliers = Consignment::suppliers($companyId);
+    $sel = null;
+    $pending = null;
+    foreach ($suppliers as $s) {
+        if ((int) $s['id'] === $sid) {
+            $sel = $s;
+            $pending = Consignment::pending($companyId, $sid, $to);
+        }
+    }
+    $history = Consignment::settlements($companyId);
+    $appPage('consignment', $module['label'], compact('user', 'module', 'suppliers', 'sel', 'pending', 'to', 'history', 'edit'));
+}
+
+// ---------------------------------------------------------------- Perangkat & sesi login, pembatasan IP kantor pusat
+if ($path === '/app/account/sessions') {
+    $user = $requireAuth();
+    $companyId = $user['company_id'] !== null ? (int) $user['company_id'] : null;
+    $canIp = $companyId !== null && $user['scope'] === 'company' && Auth::can('admin.users.manage');
+    if ($method === 'POST') {
+        $action = input('action');
+        if ($action === 'revoke' || $action === 'revoke_all') {
+            $n = Sessions::revoke((int) $user['id'], $action === 'revoke' ? (int) input('id') : null);
+            Audit::log('auth.sessions_revoked', $companyId, (int) $user['id'], 'user', (string) $user['id'], ['count' => $n]);
+            flash('success', $n ? "$n sesi di perangkat lain diakhiri." : 'Tidak ada sesi lain.');
+        } elseif ($action === 'ip' && $canIp) {
+            $raw = trim(input('security_ip_allowlist'));
+            if ($err = Sessions::validateAllowlist($raw)) {
+                flash('error', $err);
+            } elseif ($raw !== '' && !array_filter(array_filter(array_map('trim', preg_split('/[\s,]+/', $raw) ?: [])), fn ($r) => Sessions::ipMatches((string) ($_SERVER['REMOTE_ADDR'] ?? ''), $r))) {
+                // Jangan sampai admin mengunci dirinya sendiri.
+                flash('error', 'IP Anda saat ini (' . ($_SERVER['REMOTE_ADDR'] ?? '?') . ') tidak termasuk daftar. Tambahkan dulu agar Anda tidak terkunci.');
+            } else {
+                Settings::save($companyId, ['security_ip_allowlist' => implode("\n", array_filter(array_map('trim', preg_split('/[\s,]+/', $raw) ?: [])))], (int) $user['id']);
+                Audit::log('company.ip_allowlist_updated', $companyId, (int) $user['id'], 'settings', null, ['rules' => $raw]);
+                flash('success', $raw === '' ? 'Pembatasan IP dimatikan.' : 'Pembatasan IP kantor pusat disimpan.');
+            }
+        }
+        redirect('/app/account/sessions');
+    }
+    $sessions = Sessions::active((int) $user['id']);
+    $allow = $companyId !== null ? Settings::get($companyId, 'security_ip_allowlist') : '';
+    $appPage('sessions', 'Perangkat & Sesi', ['user' => $user, 'module' => null, 'sessions' => $sessions, 'canIp' => $canIp, 'allow' => $allow, 'myIp' => (string) ($_SERVER['REMOTE_ADDR'] ?? '')]);
+}
+
+// ---------------------------------------------------------------- Ringkasan harian pemilik
+if ($path === '/app/reports/digest') {
+    [$user, $module, $companyId, $canManage] = $opsContext('reports', 'branches');
+    $edit = $canManage && $user['scope'] === 'company';
+    if ($method === 'POST') {
+        if (!$edit) {
+            $deny($user, $module);
+        }
+        try {
+            $emails = array_filter(array_map('trim', explode(',', input('digest_emails'))));
+            foreach ($emails as $em) {
+                if (!filter_var($em, FILTER_VALIDATE_EMAIL)) {
+                    throw new PosError("Email tidak valid: $em");
+                }
+            }
+            $phones = array_filter(array_map('trim', explode(',', input('digest_whatsapp'))));
+            foreach ($phones as $ph) {
+                if (!Messaging::normalize($ph)) {
+                    throw new PosError("Nomor WhatsApp tidak valid: $ph");
+                }
+            }
+            $changed = Settings::save($companyId, ['digest_enabled' => input('digest_enabled') === '1' ? '1' : '0', 'digest_emails' => implode(', ', $emails), 'digest_whatsapp' => implode(', ', $phones)], (int) $user['id']);
+            if ($changed) {
+                Audit::log('reports.digest_settings', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
+            }
+            if (input('send_now') === '1') {
+                $n = Digest::send($companyId, true);
+                flash('success', "Ringkasan dikirim ke $n penerima.");
+            } else {
+                flash('success', 'Pengaturan ringkasan harian disimpan.');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/reports/digest');
+    }
+    $date = preg_match('/^\d{4}-\d{2}-\d{2}$/D', (string) ($_GET['date'] ?? '')) ? min((string) $_GET['date'], today()) : date('Y-m-d', clock() - 86400);
+    $d = Digest::build($companyId, $date);
+    $cfg = Settings::all($companyId);
+    $appPage('digest', 'Ringkasan Harian', compact('user', 'module', 'd', 'cfg', 'edit') + ['text' => Digest::text($d, $user['company_name'])]);
 }

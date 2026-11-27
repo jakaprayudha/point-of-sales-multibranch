@@ -462,7 +462,7 @@ final class Purchasing
             $alloc = [];   // [variant_id, good, line value, roll ids] untuk alokasi biaya tambahan
             foreach (array_values($lines) as $i => $l) {
                 $n = $i + 1;
-                $stmt = $pdo->prepare('SELECT v.id, v.sku, p.sell_mode FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ? AND v.company_id = ?');
+                $stmt = $pdo->prepare('SELECT v.id, v.sku, p.sell_mode, p.consignment_supplier_id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ? AND v.company_id = ?');
                 $stmt->execute([(int) ($l['variant_id'] ?? 0), $companyId]);
                 $v = $stmt->fetch();
                 if (!$v) {
@@ -543,7 +543,10 @@ final class Purchasing
                     $poLines[(int) $poLine['id']]['received_qty'] = bcadd($poLine['received_qty'], $good, 3);
                 }
                 $lineTotal = Num::round(bcmul($good, $cost, 6), 0);
-                $goodValue = bcadd($goodValue, $lineTotal, 2);
+                // Barang titipan (konsinyasi) tidak menjadi hutang saat diterima; ditagih setelah laku.
+                if (empty($v['consignment_supplier_id'])) {
+                    $goodValue = bcadd($goodValue, $lineTotal, 2);
+                }
                 if (!Num::isZero($good)) {
                     $alloc[] = [(int) $v['id'], $good, $lineTotal, $goodRolls];
                 }
@@ -665,7 +668,8 @@ final class Purchasing
 
     public static function supplierPayables(int $companyId, int $supplierId): array
     {
-        $stmt = db()->prepare('SELECT p.*, g.grn_no, po.po_no FROM payables p JOIN goods_receipts g ON g.id = p.grn_id LEFT JOIN purchase_orders po ON po.id = p.po_id
+        $stmt = db()->prepare('SELECT p.*, g.grn_no, po.po_no, cs.settlement_no FROM payables p LEFT JOIN goods_receipts g ON g.id = p.grn_id LEFT JOIN purchase_orders po ON po.id = p.po_id
+            LEFT JOIN consignment_settlements cs ON cs.id = p.consignment_settlement_id
             WHERE p.company_id = ? AND p.supplier_id = ? ORDER BY p.status = \'open\' DESC, p.due_date, p.id');
         $stmt->execute([$companyId, $supplierId]);
         $rows = $stmt->fetchAll();

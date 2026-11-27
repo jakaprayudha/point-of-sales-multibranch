@@ -86,6 +86,67 @@ if ($path === '/app/offline') {
     exit;
 }
 
+// Katalog publik untuk pelanggan grosir: /katalog/{kode}, /katalog/{kode}/p/{id}, /katalog/{kode}/foto/{id}.
+if (preg_match('#^/katalog/([a-z0-9-]{2,40})(?:/(p|foto)/(\d+))?$#', $path, $km)) {
+    $co = PublicCatalog::company($km[1]);
+    if (!$co) {
+        render('404', ['title' => 'Katalog tidak ditemukan — Joinner POS', 'description' => '', 'path' => $path, 'noindex' => true], [], 404);
+        exit;
+    }
+    $cid = (int) $co['id'];
+    $cfgc = Settings::all($cid);
+    if (($km[2] ?? '') === 'foto') {
+        $st = db()->prepare('SELECT photo_path FROM products WHERE id = ? AND company_id = ? AND is_active = 1');
+        $st->execute([(int) $km[3], $cid]);
+        $file = Catalog::photoFile((string) $st->fetchColumn());
+        if ($file === '' || !is_file($file)) {
+            http_response_code(404);
+            exit;
+        }
+        header('Content-Type: ' . ['jpg' => 'image/jpeg', 'png' => 'image/png', 'webp' => 'image/webp'][pathinfo($file, PATHINFO_EXTENSION)]);
+        header('Cache-Control: public, max-age=86400');
+        readfile($file);
+        exit;
+    }
+    if ($cfgc['catalog_indexable'] !== '1') {
+        header('X-Robots-Tag: noindex');
+    }
+    $meta = ['title' => $co['name'] . ' — Katalog', 'company' => $co, 'cfg' => $cfgc, 'slug' => PublicCatalog::slug($co)];
+    if (($km[2] ?? '') === 'p') {
+        $prod = PublicCatalog::product($cid, (int) $km[3]);
+        if (!$prod) {
+            render('404', ['title' => 'Produk tidak ditemukan', 'description' => '', 'path' => $path, 'noindex' => true], [], 404);
+            exit;
+        }
+        render('catalog/product', ['title' => $prod['name'] . ' — ' . $co['name']] + $meta, ['p' => $prod], 200, 'catalog/layout');
+        exit;
+    }
+    $cq = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 60);
+    $cat = (int) ($_GET['kategori'] ?? 0);
+    render('catalog/index', $meta, ['items' => PublicCatalog::products($cid, $cq, $cat), 'q' => $cq, 'cat' => $cat, 'cats' => Catalog::categoryOptions($cid)], 200, 'catalog/layout');
+    exit;
+}
+
+// Tagihan publik untuk pelanggan (tautan bertanda tangan dari WhatsApp/email): hanya tagihan terbuka dan umur piutang.
+if (preg_match('#^/tagihan/(\d+)-([a-f0-9]{20})$#', $path, $tm)) {
+    header('Cache-Control: private, no-store');
+    header('X-Robots-Tag: noindex');
+    $st = null;
+    if (hash_equals(Statements::signature((int) $tm[1]), $tm[2])) {
+        $cs = db()->prepare('SELECT c.company_id, co.name FROM customers c JOIN companies co ON co.id = c.company_id WHERE c.id = ? AND co.is_active = 1');
+        $cs->execute([(int) $tm[1]]);
+        if ($co = $cs->fetch()) {
+            $st = Statements::build((int) $co['company_id'], (int) $tm[1], today(), today());
+        }
+    }
+    if (!$st) {
+        render('404', ['title' => 'Tagihan tidak ditemukan — Joinner POS', 'description' => '', 'path' => $path, 'noindex' => true], [], 404);
+        exit;
+    }
+    render('app/statement', ['title' => 'Tagihan ' . $st['customer']['name']], ['st' => $st, 'company' => $co['name'], 'public' => true], 200, 'app/doc-layout');
+    exit;
+}
+
 // Aplikasi operasional.
 if ($path === '/app' || str_starts_with($path, '/app/')) {
     require __DIR__ . '/../app/routes/app.php';

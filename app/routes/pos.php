@@ -287,6 +287,15 @@ if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\
     $branch = Company::findBranch($companyId, $branchId);
     try {
         $result = Pos::checkout($user, $branch, $shift, json_input());
+        // Struk via WhatsApp untuk pelanggan terdaftar (dikirim setelah respons).
+        if (!$result['duplicate'] && Messaging::wants($companyId, 'receipt')) {
+            $ph = db()->prepare('SELECT c.name, c.phone FROM sales s JOIN customers c ON c.id = s.customer_id WHERE s.id = ?');
+            $ph->execute([$result['sale_id']]);
+            if (($pc = $ph->fetch()) && $pc['phone']) {
+                Messaging::send($companyId, (string) $pc['phone'], "Terima kasih telah berbelanja di {$branch['name']}, {$pc['name']}.\nTransaksi {$result['sale_no']}: Rp "
+                    . Num::format($result['total']) . (!empty($result['points_earned']) ? " (+{$result['points_earned']} poin)" : '') . "\nStruk: " . Receipt::publicUrl((int) $result['sale_id']), 'receipt');
+            }
+        }
         json_response(['ok' => true] + $result + ['receipt_url' => '/app/sales/receipt/' . $result['sale_id']]);
     } catch (PosError $ex) {
         json_response(['error' => $ex->getMessage()], 422);
@@ -319,14 +328,28 @@ if ($path === '/app/finance/cash') {
         }
         if ($action === 'close' && $shift) {
             $counted = Num::parse(str_replace('.', '', input('closing_cash')), 2);
-            if ($counted === null) {
+            // Hitung per pecahan (opsional): totalnya menjadi kas yang dihitung.
+            try {
+                [$denoms, $denomTotal] = Deposits::parseDenoms(is_array($_POST['denom'] ?? null) ? $_POST['denom'] : []);
+            } catch (PosError $ex) {
+                [$denoms, $denomTotal] = [null, '0'];
+                $errors['closing_cash'] = $ex->getMessage();
+            }
+            if ($denoms !== null) {
+                if ($counted !== null && bccomp($counted, $denomTotal, 2) !== 0) {
+                    $errors['closing_cash'] = 'Jumlah tidak sama dengan total pecahan (Rp ' . Num::format($denomTotal) . ').';
+                }
+                $counted = $denomTotal;
+            }
+            if (!$errors && $counted === null) {
                 $errors['closing_cash'] = 'Masukkan jumlah kas yang dihitung.';
-            } else {
+            }
+            if (!$errors) {
                 $summary = Pos::shiftSummary($shift);
                 $diff = bcsub($counted, $summary['expected_cash'], 2);
-                db()->prepare("UPDATE cashier_shifts SET status = 'closed', expected_cash = ?, closing_cash = ?, difference = ?, note = ?, closed_at = ?
+                db()->prepare("UPDATE cashier_shifts SET status = 'closed', expected_cash = ?, closing_cash = ?, denominations = ?, difference = ?, note = ?, closed_at = ?
                     WHERE id = ? AND status = 'open'")
-                    ->execute([$summary['expected_cash'], $counted, $diff, mb_substr(input('note'), 0, 255) ?: null, now(), $shift['id']]);
+                    ->execute([$summary['expected_cash'], $counted, $denoms ? json_encode($denoms) : null, $diff, mb_substr(input('note'), 0, 255) ?: null, now(), $shift['id']]);
                 flash(bccomp($diff, '0', 2) === 0 ? 'success' : 'info', 'Shift ditutup. ' . (bccomp($diff, '0', 2) === 0
                     ? 'Kas sesuai.'
                     : 'Selisih kas Rp ' . Num::format($diff) . (bccomp($diff, '0', 2) > 0 ? ' (lebih).' : ' (kurang).')));
@@ -340,7 +363,8 @@ if ($path === '/app/finance/cash') {
         WHERE s.branch_id = ? ORDER BY s.id DESC LIMIT 20");
     $stmt->execute([$branchId]);
     $history = $stmt->fetchAll();
-    $appPage('cash', $module['label'], compact('user', 'module', 'branch', 'shift', 'summary', 'history', 'errors'), $errors ? 422 : 200);
+    $undeposited = Deposits::undeposited((int) $user['company_id'], $branchId);
+    $appPage('cash', $module['label'], compact('user', 'module', 'branch', 'shift', 'summary', 'history', 'errors', 'undeposited'), $errors ? 422 : 200);
 }
 
 // ---------------------------------------------------------------- Riwayat penjualan
@@ -614,6 +638,26 @@ if ($path === '/app/sales/orders' || preg_match('#^/app/sales/orders/(new|\d+)$#
         }
         $inBranch = $user['branch'] && (int) $user['branch']['id'] === (int) $order['branch_id'];
         $shift = $inBranch ? Pos::openShift($user, (int) $order['branch_id']) : null;
+        if ($method === 'POST' && input('action') === 'ready') {
+            try {
+                if (!Auth::can('sales.orders.manage') || !$inBranch) {
+                    throw new PosError('Masuk ke cabang pesanan ini untuk menandai siap diambil.');
+                }
+                if ($order['status'] !== 'open') {
+                    throw new PosError('Pesanan sudah tidak aktif.');
+                }
+                db()->prepare('UPDATE sales_orders SET ready_at = ? WHERE id = ?')->execute([now(), $order['id']]);
+                $sent = Messaging::wants($companyId, 'order_ready') && $order['customer_phone'] && Messaging::send($companyId, (string) $order['customer_phone'],
+                    "Halo {$order['customer_name']}, pesanan {$order['order_no']} di {$order['branch_name']} sudah siap diambil."
+                    . ((float) $order['dp_amount'] > 0 ? ' Sisa pembayaran: Rp ' . Num::format(bcsub($order['subtotal'], $order['dp_amount'], 2)) . '.' : '')
+                    . ($order['due_date'] ? ' Mohon diambil sebelum ' . format_date($order['due_date']) . '.' : '') . ' Terima kasih.', 'order_ready');
+                Audit::log('sales.order_ready', $companyId, (int) $user['id'], 'sales_order', (string) $order['id'], ['order_no' => $order['order_no'], 'whatsapp' => $sent]);
+                flash('success', 'Pesanan ditandai siap diambil' . ($sent ? ' dan pelanggan diberi tahu lewat WhatsApp.' : '.'));
+            } catch (PosError $ex) {
+                flash('error', $ex->getMessage());
+            }
+            redirect('/app/sales/orders/' . $order['id']);
+        }
         if ($method === 'POST' && input('action') === 'cancel') {
             try {
                 if (!Auth::can('sales.orders.manage')) {

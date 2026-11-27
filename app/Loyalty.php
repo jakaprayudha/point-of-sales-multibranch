@@ -360,7 +360,7 @@ final class Loyalty
         // 29 Februari dirayakan 28 Februari pada tahun bukan kabisat.
         $extra = $md === '02-28' && !checkdate(2, 29, (int) date('Y', clock())) ? " OR DATE_FORMAT(c.birth_date, '%m-%d') = '02-29'" : '';
         $year = date('Y', clock());
-        $stmt = db()->prepare("SELECT c.id, c.name, c.email FROM customers c WHERE c.company_id = ? AND c.is_active = 1 AND c.birth_date IS NOT NULL
+        $stmt = db()->prepare("SELECT c.id, c.name, c.email, c.phone FROM customers c WHERE c.company_id = ? AND c.is_active = 1 AND c.birth_date IS NOT NULL
             AND (DATE_FORMAT(c.birth_date, '%m-%d') = ?$extra)
             AND NOT EXISTS (SELECT 1 FROM vouchers v WHERE v.customer_id = c.id AND v.source = 'birthday' AND YEAR(v.created_at) = ?)");
         $stmt->execute([$companyId, $md, $year]);
@@ -375,6 +375,10 @@ final class Loyalty
                 VALUES (?, ?, ?, 'fixed', ?, NULL, ?, ?, ?, 1, ?, 'birthday', 0, 1, ?)")
                 ->execute([$companyId, $code, 'Voucher ulang tahun ' . mb_substr($c['name'], 0, 100), $cfg['bday_value'], $cfg['bday_min'], today(), $ends, $c['id'], now()]);
             $n++;
+            if (Messaging::wants($companyId, 'birthday') && !empty($c['phone'])) {
+                Messaging::send($companyId, (string) $c['phone'], "Selamat ulang tahun, {$c['name']}! $company memberi voucher belanja Rp " . Num::format((string) $cfg['bday_value'])
+                    . " dengan kode $code, berlaku sampai " . format_date($ends) . '. Tunjukkan kode ini ke kasir.', 'birthday');
+            }
             if ($c['email']) {
                 $html = '<p>Selamat ulang tahun, ' . e($c['name']) . '!</p><p>Sebagai hadiah, ' . e($company) . ' memberikan voucher belanja <b>Rp ' . Num::format((string) $cfg['bday_value'])
                     . '</b> dengan kode <b style="font-size:18px">' . $code . '</b>, berlaku sampai ' . e(format_date($ends)) . '. Tunjukkan kode ini ke kasir.</p>';

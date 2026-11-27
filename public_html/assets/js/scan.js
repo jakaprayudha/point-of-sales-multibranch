@@ -118,6 +118,8 @@
     $('scan-form').addEventListener('submit', function (ev) {
         ev.preventDefault();
         var code = $('scan-code').value.trim();
+        var qm = /\/app\/scan\/([A-Za-z0-9_.%-]+)/.exec(code);
+        if (qm) { code = decodeURIComponent(qm[1]); $('scan-code').value = code; }
         if (!code) return;
         post({ code: code }).then(function (d) {
             if (d.error) { err(d.error); $('scan-card').hidden = true; $('scan-code').select(); return; }

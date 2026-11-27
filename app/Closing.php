@@ -62,11 +62,13 @@ final class Closing
         $stock = Stock::overview($companyId, [$branchId], [])['kpi'];
         $trf = $one("SELECT SUM(to_branch_id = ? AND DATE(received_at) = ?) AS received, SUM(from_branch_id = ? AND DATE(dispatched_at) = ?) AS sent,
                 SUM(to_branch_id = ? AND status = 'dispatched') AS transit FROM transfers WHERE company_id = ?", [$branchId, $date, $branchId, $date, $branchId, $companyId]);
+        $deposits = $all("SELECT deposit_no, amount, bank_account, status FROM cash_deposits WHERE company_id = ? AND branch_id = ? AND deposit_date = ? AND status <> 'void' ORDER BY id",
+            [$companyId, $branchId, $date]);
         $closing = $one('SELECT c.*, u.name AS submitted_by_name FROM daily_closings c JOIN users u ON u.id = c.submitted_by WHERE c.branch_id = ? AND c.closing_date = ?', [$branchId, $date]);
         return [
             'date' => $date, 'sales' => $sales, 'voids' => $voids, 'methods' => $methods, 'returns' => $returns, 'dp' => $dp,
             'expenses' => $expenses, 'expense_total' => $expTotal, 'shifts' => $shifts, 'cash' => $cash, 'stock' => $stock,
-            'transfers' => $trf, 'closing' => $closing ?: null,
+            'transfers' => $trf, 'closing' => $closing ?: null, 'deposits' => $deposits, 'undeposited' => Deposits::undeposited($companyId, $branchId),
             'net_after' => bcsub(bcsub($sales['net'], $returns['v'], 2), $expTotal, 2),
         ];
     }

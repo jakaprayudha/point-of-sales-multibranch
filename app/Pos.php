@@ -141,7 +141,11 @@ final class Pos
                     'initial' => $r['initial_length'],
                     'remaining' => bcsub($r['remaining_length'], $r['reserved'], 3),
                     'reserved' => $r['reserved'],
+                    'remnant' => Num::isZero((string) $r['reserved']) && Remnants::isRemnant($companyId, (string) $r['remaining_length']),
                 ];
+            }
+            if (Remnants::enabled($companyId)) {
+                $variant['remnant_pct'] = (float) Remnants::config($companyId)['pct'];
             }
         }
         return $variant;
@@ -456,6 +460,14 @@ final class Pos
                 }
                 // Harga dari pricing engine (kelompok pelanggan, price list, minimum qty), dihitung di server.
                 $price = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $variant['id']), $base)['price'];
+                // Kain sisa: seluruh sisa satu roll pendek dijual dengan harga kain sisa (divalidasi setelah roll dikunci).
+                $remnant = !empty($in['remnant']) && $variant['sell_mode'] === 'length';
+                if ($remnant) {
+                    if (count($allocs) !== 1) {
+                        throw new PosError("Baris $n: harga kain sisa hanya untuk seluruh sisa satu roll.");
+                    }
+                    $price = min($price, Remnants::price($companyId, (string) $variant['price']));
+                }
                 $lines[] = [
                     'variant' => $variant,
                     'uom' => $uom,
@@ -464,6 +476,7 @@ final class Pos
                     'allocs' => $allocs,
                     'price' => $price,
                     'total' => Num::round(bcmul($price, $base, 6), 0),
+                    'remnant' => $remnant,
                 ];
             }
 
@@ -486,6 +499,13 @@ final class Pos
                 $rolls[$rollId] = $roll;
             }
             foreach ($lines as $i => $line) {
+                if (!empty($line['remnant'])) {
+                    $rid = (int) array_key_first($line['allocs']);
+                    if (!Remnants::isRemnant($companyId, (string) $rolls[$rid]['remaining_length']) || bccomp($line['base'], $rolls[$rid]['remaining_length'], 3) !== 0
+                        || !Num::isZero(self::reservedOnRoll($rid, $orderId))) {
+                        throw new PosError('Baris ' . ($i + 1) . ": roll {$rolls[$rid]['roll_code']} bukan kain sisa atau tidak dijual seluruhnya.");
+                    }
+                }
                 foreach (array_keys($line['allocs']) as $rollId) {
                     if ((int) $rolls[$rollId]['variant_id'] !== (int) $line['variant']['id']) {
                         throw new PosError('Baris ' . ($i + 1) . ": roll {$rolls[$rollId]['roll_code']} bukan untuk barang ini.");
@@ -641,7 +661,7 @@ final class Pos
                 VALUES (?, ?, ?, ?, \'sales_issue\', ?, ?, \'sale\', ?, ?, ?)');
             foreach ($lines as $line) {
                 $v = $line['variant'];
-                $desc = trim($v['product_name'] . ' ' . ($v['color_name'] ?? '') . ($v['pattern'] ? ' ' . $v['pattern'] : ''));
+                $desc = trim($v['product_name'] . ' ' . ($v['color_name'] ?? '') . ($v['pattern'] ? ' ' . $v['pattern'] : '')) . (!empty($line['remnant']) ? ' · kain sisa' : '');
                 // HPP: rata-rata bergerak, atau (metode per roll) rata-rata tertimbang harga beli roll yang dipotong.
                 $unitCost = $v['cost_price'];
                 if ($costingByRoll && $line['allocs']) {

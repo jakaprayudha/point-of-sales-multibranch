@@ -207,6 +207,30 @@ if ($path === '/app/purchasing/orders' || preg_match('#^/app/purchasing/orders/(
 
 // ================================================================ CUSTOMERS
 
+// Rekening koran pelanggan (cetak / PDF) dan kirim via email.
+if (preg_match('#^/app/customers/list/(\d+)/statement$#', $path, $stm)) {
+    [$user, $module, $companyId] = $opsContext('customers', 'list');
+    $cid = (int) $stm[1];
+    if ($method === 'POST') {
+        try {
+            Statements::email($companyId, $cid);
+            Audit::log('finance.statement_sent', $companyId, (int) $user['id'], 'customer', (string) $cid, ['channel' => 'email']);
+            flash('success', 'Rekening koran dikirim ke email pelanggan.');
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect("/app/customers/list/$cid#piutang");
+    }
+    $from = preg_match('/^\d{4}-\d{2}-\d{2}$/D', (string) ($_GET['from'] ?? '')) ? (string) $_GET['from'] : date('Y-m-01', strtotime('-2 months', clock()));
+    $to = preg_match('/^\d{4}-\d{2}-\d{2}$/D', (string) ($_GET['to'] ?? '')) ? min((string) $_GET['to'], today()) : today();
+    $st = Statements::build($companyId, $cid, $from, $to);
+    if (!$st) {
+        $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
+    }
+    render('app/statement', ['title' => 'Rekening koran ' . $st['customer']['name']], ['st' => $st, 'company' => $user['company_name'], 'public' => false], 200, 'app/doc-layout');
+    exit;
+}
+
 if ($path === '/app/customers/list' || preg_match('#^/app/customers/list/(new|\d+)$#', $path, $cm)) {
     [$user, $module, $companyId, $canManage] = $opsContext('customers', 'list');
     $sub = $cm[1] ?? null;
@@ -324,8 +348,25 @@ if ($path === '/app/customers/groups') {
 if ($path === '/app/finance/receivables') {
     [$user, $module, $companyId] = $opsContext('finance', 'receivables');
     $scope = $user['scope'] === 'company' && !$user['branch'] ? null : ($user['branch'] ? [(int) $user['branch']['id']] : array_map('intval', array_keys($user['branches'])));
+    if ($method === 'POST') {
+        if ($user['scope'] !== 'company' || !Auth::can('finance.receivables.manage')) {
+            $deny($user, $module);
+        }
+        $days = trim(input('ar_reminder_days_before'));
+        if (!preg_match('/^\d{1,2}$/D', $days)) {
+            flash('error', 'Isi 0–99 hari.');
+        } else {
+            $changed = Settings::save($companyId, ['ar_reminder_enabled' => input('ar_reminder_enabled') === '1' ? '1' : '0', 'ar_reminder_days_before' => (string) (int) $days], (int) $user['id']);
+            if ($changed) {
+                Audit::log('finance.reminder_settings', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
+            }
+            flash('success', 'Pengaturan pengingat disimpan.');
+        }
+        redirect('/app/finance/receivables');
+    }
     $rows = Finance::receivablesSummary($companyId, $scope);
-    $appPage('receivables', $module['label'], compact('user', 'module', 'rows'));
+    $cfg = Settings::all($companyId);
+    $appPage('receivables', $module['label'], compact('user', 'module', 'rows', 'cfg'));
 }
 
 if ($path === '/app/finance/payables') {

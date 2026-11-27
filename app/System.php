@@ -240,4 +240,123 @@ final class System
         }
         return $n;
     }
+
+    // ================================================================== Log & retensi data
+
+    public static function logFile(): string
+    {
+        return (string) (ini_get('error_log') ?: self::root() . '/storage/logs/php-error.log');
+    }
+
+    /**
+     * Entri terakhir log error PHP (terbaru di atas) dan ringkasan per jenis pesan.
+     * Baris lanjutan (stack trace) digabung ke entri sebelumnya. @return array{entries:list<array>, groups:list<array>, bytes:int}
+     */
+    public static function logTail(int $max = 100): array
+    {
+        $file = self::logFile();
+        if (!is_file($file)) {
+            return ['entries' => [], 'groups' => [], 'bytes' => 0];
+        }
+        $size = (int) filesize($file);
+        $fh = fopen($file, 'rb');
+        fseek($fh, max(0, $size - 512 * 1024));
+        $chunk = (string) stream_get_contents($fh);
+        fclose($fh);
+        $entries = [];
+        foreach (preg_split('/\r?\n/', $chunk) as $line) {
+            if (preg_match('/^\[([^\]]+)\] (PHP [A-Za-z ]+?|[A-Za-z]+):\s+(.*)$/', $line, $m)) {
+                $entries[] = ['at' => $m[1], 'level' => trim(str_replace('PHP ', '', $m[2])), 'message' => $m[3], 'trace' => []];
+            } elseif ($entries && trim($line) !== '') {
+                $entries[count($entries) - 1]['trace'][] = $line;
+            }
+        }
+        $groups = [];
+        foreach ($entries as $e) {
+            // Kelompokkan berdasarkan pesan tanpa angka/ID agar pola yang sama terhitung bersama.
+            $k = $e['level'] . '|' . preg_replace('/\d+/', '#', mb_substr($e['message'], 0, 160));
+            $groups[$k] ??= ['level' => $e['level'], 'message' => mb_substr($e['message'], 0, 200), 'count' => 0, 'last' => $e['at']];
+            $groups[$k]['count']++;
+            $groups[$k]['last'] = $e['at'];
+        }
+        usort($groups, fn ($a, $b) => $b['count'] <=> $a['count']);
+        return ['entries' => array_slice(array_reverse($entries), 0, $max), 'groups' => array_slice($groups, 0, 15), 'bytes' => $size];
+    }
+
+    /** Putar log: file sekarang diganti nama dengan tanggal, log baru dimulai kosong. */
+    public static function rotateLog(): ?string
+    {
+        $file = self::logFile();
+        if (!is_file($file) || filesize($file) === 0) {
+            return null;
+        }
+        $to = $file . '.' . date('Ymd-His');
+        return rename($file, $to) ? basename($to) : null;
+    }
+
+    public static function archiveDir(): string
+    {
+        return self::backupDir() . '/archive';
+    }
+
+    /**
+     * Retensi data (cron harian): audit log lebih tua dari retention.audit_days diarsipkan ke CSV.gz lalu dihapus;
+     * notifikasi yang sudah dibaca, riwayat WhatsApp, sesi login, dan percobaan pengingat lama dihapus.
+     * @return array<string,int> jumlah baris per jenis
+     */
+    public static function retention(): array
+    {
+        $days = fn (string $k, int $def) => max(30, (int) config("retention.$k", $def));
+        $cut = fn (int $d) => date('Y-m-d H:i:s', clock() - $d * 86400);
+        $pdo = db();
+        $out = ['audit' => 0, 'notifications' => 0, 'whatsapp' => 0, 'sessions' => 0];
+        $auditCut = $cut($days('audit_days', 730));
+        $stmt = $pdo->prepare('SELECT COUNT(*) FROM audit_logs WHERE created_at < ?');
+        $stmt->execute([$auditCut]);
+        if ((int) $stmt->fetchColumn() > 0) {
+            $dir = self::archiveDir();
+            if (!is_dir($dir) && !mkdir($dir, 0750, true)) {
+                throw new RuntimeException("Folder arsip $dir tidak dapat dibuat.");
+            }
+            $file = $dir . '/audit-sebelum-' . substr($auditCut, 0, 10) . '-' . date('His') . '.csv.gz';
+            $gz = gzopen($file, 'wb6');
+            gzwrite($gz, "id,company_id,user_id,action,entity_type,entity_id,meta,created_at\n");
+            $lastId = 0;
+            do {
+                $s = $pdo->prepare('SELECT id, company_id, user_id, action, entity_type, entity_id, meta, created_at FROM audit_logs WHERE created_at < ? AND id > ? ORDER BY id LIMIT 2000');
+                $s->execute([$auditCut, $lastId]);
+                $rows = $s->fetchAll(PDO::FETCH_NUM);
+                foreach ($rows as $r) {
+                    $fh = fopen('php://temp', 'w+');
+                    fputcsv($fh, $r, ',', '"', '');
+                    rewind($fh);
+                    gzwrite($gz, (string) stream_get_contents($fh));
+                    fclose($fh);
+                    $lastId = (int) $r[0];
+                }
+                if ($rows) {
+                    $ids = array_column($rows, 0);
+                    $pdo->prepare('DELETE FROM audit_logs WHERE id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')')->execute($ids);
+                    $out['audit'] += count($ids);
+                }
+            } while (count($rows) === 2000);
+            gzclose($gz);
+            @chmod($file, 0640);
+        }
+        $out['notifications'] = $pdo->exec("DELETE FROM notifications WHERE read_at IS NOT NULL AND created_at < '" . $cut($days('notifications_days', 180)) . "'") ?: 0;
+        $out['whatsapp'] = $pdo->exec("DELETE FROM whatsapp_messages WHERE status IN ('sent', 'failed') AND created_at < '" . $cut($days('whatsapp_days', 180)) . "'") ?: 0;
+        $out['sessions'] = $pdo->exec("DELETE FROM user_sessions WHERE (revoked_at IS NOT NULL OR last_seen_at < '" . $cut(30) . "') AND created_at < '" . $cut($days('sessions_days', 90)) . "'") ?: 0;
+        return $out;
+    }
+
+    public static function archives(): array
+    {
+        $out = [];
+        foreach (glob(self::archiveDir() . '/*.csv.gz') ?: [] as $f) {
+            $out[] = ['name' => basename($f), 'bytes' => (int) filesize($f), 'at' => date('Y-m-d H:i:s', (int) filemtime($f))];
+        }
+        usort($out, fn ($a, $b) => strcmp($b['name'], $a['name']));
+        return $out;
+    }
 }
+

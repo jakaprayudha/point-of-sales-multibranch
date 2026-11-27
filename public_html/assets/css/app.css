@@ -1008,3 +1008,35 @@ tr.bin-start td { border-top: 2px solid var(--border); }
 .net-pill[hidden] { display: none; }
 @media (display-mode: standalone) { .app-body { overscroll-behavior-y: contain; } }
 .input-sm { min-height: 40px; padding: 6px 12px; border: 1px solid #B8C4C9; border-radius: 10px; background: #fff; font: 14px Inter, system-ui, sans-serif; color: inherit; }
+/* Tutup shift: hitung per pecahan. */
+.denoms { margin-bottom: 14px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
+.denoms summary { cursor: pointer; font-weight: 600; font-size: .9rem; }
+.denom-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 10px 0; }
+.denom-grid label { display: flex; align-items: center; gap: 8px; font-size: .85rem; }
+.denom-grid label span { width: 64px; text-align: right; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.denom-grid input { width: 100%; min-width: 0; min-height: 36px; padding: 4px 8px; border: 1px solid #B8C4C9; border-radius: 8px; font: inherit; text-align: right; }
+.badge.bad { background: #FDECEC; color: var(--danger); }
+/* Laporan keuangan */
+.fin .fin-head td { font-weight: 700; background: var(--bg); text-transform: uppercase; font-size: .74rem; letter-spacing: .06em; color: var(--slate); }
+.fin .fin-sum td { font-weight: 600; border-top: 1px solid var(--border); }
+.fin .fin-total td { font-weight: 800; border-top: 2px solid var(--text); }
+.log-entry { border-bottom: 1px solid var(--border); padding: 6px 0; }
+.log-entry summary { cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log-entry pre { margin: 8px 0 4px; max-height: 260px; overflow: auto; }
+/* Katalog publik */
+.catalog-body { background: var(--bg, #F7F8F6); }
+.catalog-head { padding: 16px 20px; background: #0F2433; }
+.catalog-head a { color: #fff; text-decoration: none; font-size: 1.05rem; }
+.catalog-head span { opacity: .7; font-weight: 400; }
+.catalog-main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
+.catalog-search { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.catalog-search input, .catalog-search select { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 8px 12px; border: 1px solid #B8C4C9; border-radius: 10px; font: inherit; background: #fff; }
+.catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 14px; }
+.catalog-card { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; background: #fff; color: inherit; text-decoration: none; }
+.catalog-card img, .catalog-noimg { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; background: #EEF2F1; display: grid; place-items: center; }
+.catalog-card small { color: var(--slate); }
+.catalog-product { display: grid; grid-template-columns: minmax(0, 320px) 1fr; gap: 20px; margin-bottom: 16px; }
+.catalog-product img { width: 100%; border-radius: 12px; }
+.catalog-table { margin: 0; background: #fff; border: 1px solid var(--border); border-radius: 12px; }
+.catalog-foot { text-align: center; padding: 20px; color: var(--slate); font-size: .8rem; }
+@media (max-width: 640px) { .catalog-product { grid-template-columns: 1fr; } }

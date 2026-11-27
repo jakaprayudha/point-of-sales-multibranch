@@ -1,4 +1,4 @@
-<?php /** @var array $branch @var ?array $shift @var ?array $summary @var array $history @var array $errors @var array $user */ ?>
+<?php /** @var string $undeposited @var array $branch @var ?array $shift @var ?array $summary @var array $history @var array $errors @var array $user */ ?>
 <div class="page-title">
     <span class="ico-tile lg store"><?= icon('cash') ?></span>
     <div>
@@ -34,6 +34,7 @@
     </section>
 
     <section class="panel" id="shift-form">
+        <p class="small muted">Kas cabang belum disetor ke bank: <b><?= rp($undeposited) ?></b><?php if (Auth::can('finance.deposits.view')): ?> · <a href="/app/finance/deposits">Setoran bank</a><?php endif; ?></p>
         <?php if (!Auth::can('finance.cash.manage')): ?>
         <div class="panel-head"><h2>Shift kasir</h2></div>
         <p class="muted">Anda hanya dapat melihat data kas. Buka dan tutup shift dilakukan kasir atau Admin Cabang.</p>
@@ -41,6 +42,15 @@
         <div class="panel-head"><h2>Tutup shift</h2></div>
         <form method="post" action="/app/finance/cash" novalidate data-validate data-confirm="Tutup shift sekarang? POS tidak dapat dipakai sampai shift baru dibuka.">
             <?= csrf_field() ?><input type="hidden" name="action" value="close">
+            <details class="denoms" data-denoms<?= isset($_POST['denom']) ? ' open' : '' ?>>
+                <summary>Hitung per pecahan</summary>
+                <div class="denom-grid">
+                <?php foreach (Deposits::DENOMS as $d): ?>
+                    <label><span><?= Num::format((string) $d) ?></span><input name="denom[<?= $d ?>]" inputmode="numeric" maxlength="5" data-denom="<?= $d ?>" value="<?= e((string) ($_POST['denom'][$d] ?? '')) ?>" aria-label="Jumlah lembar/keping Rp <?= Num::format((string) $d) ?>"></label>
+                <?php endforeach; ?>
+                </div>
+                <p class="small">Total pecahan: <b data-denom-total>Rp 0</b></p>
+            </details>
             <?= form_field('closing_cash', 'Uang tunai yang dihitung (Rp)', 'text', '', $errors['closing_cash'] ?? null, ['required' => true, 'inputmode' => 'numeric', 'placeholder' => (string) (int) $summary['expected_cash']], 'Hitung uang di laci, termasuk saldo awal.') ?>
             <?= form_field('note', 'Catatan (opsional)', 'text', '', null, ['maxlength' => 255]) ?>
             <button class="btn btn-primary btn-block" type="submit"><?= icon('check') ?> Tutup Shift</button>

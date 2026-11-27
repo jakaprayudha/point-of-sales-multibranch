@@ -59,7 +59,7 @@ $outstanding = array_reduce($open, fn ($c, $p) => bcadd($c, bcsub($p['amount'], 
         <?php if ($ap['payables']): ?>
         <ul class="doc-list">
             <?php foreach ($ap['payables'] as $p): $late = $p['status'] === 'open' && $p['due_date'] < date('Y-m-d'); ?>
-            <li><span><a class="mono" href="/app/warehouse/receiving/<?= (int) $p['grn_id'] ?>"><?= e($p['grn_no']) ?></a><small><?= $p['po_no'] ? e($p['po_no']) . ' · ' : '' ?>jatuh tempo <?= e(format_date($p['due_date'])) ?></small></span>
+            <li><span><?php if ($p['grn_id']): ?><a class="mono" href="/app/warehouse/receiving/<?= (int) $p['grn_id'] ?>"><?= e($p['grn_no']) ?></a><?php else: ?><a class="mono" href="/app/purchasing/consignment"><?= e((string) $p['settlement_no']) ?></a><?php endif; ?><small><?= $p['po_no'] ? e($p['po_no']) . ' · ' : '' ?>jatuh tempo <?= e(format_date($p['due_date'])) ?></small></span>
                 <span class="right"><b class="<?= $late ? 'warn-text' : '' ?>"><?= rp(bcsub($p['amount'], $p['paid_amount'], 2)) ?></b><small><?= $p['status'] === 'paid' ? 'lunas' : 'dari ' . rp($p['amount']) ?></small></span></li>
             <?php endforeach; ?>
         </ul>

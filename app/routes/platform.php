@@ -353,6 +353,33 @@ if ($path === '/app/platform/health') {
         }
         redirect('/app/platform/health');
     }
+    if ($method === 'POST' && input('action') === 'rotate_log') {
+        $name = System::rotateLog();
+        Audit::log('platform.log_rotated', null, (int) $user['id'], 'log', $name);
+        flash('success', $name ? "Log diputar: $name. Log baru dimulai." : 'Log masih kosong.');
+        redirect('/app/platform/health#log');
+    }
+    if (isset($_GET['log'])) {
+        $file = System::logFile();
+        if (!is_file($file)) {
+            $appPage('not-found', 'Halaman Tidak Ditemukan', ['user' => $user, 'module' => $module], 404);
+        }
+        header('Content-Type: text/plain; charset=utf-8');
+        header('Content-Disposition: attachment; filename="php-error-' . date('Ymd') . '.log"');
+        readfile($file);
+        exit;
+    }
+    if (isset($_GET['archive'])) {
+        $name = basename((string) $_GET['archive']);
+        $file = System::archiveDir() . '/' . $name;
+        if (!preg_match('/^[A-Za-z0-9_.-]+\.csv\.gz$/D', $name) || !is_file($file)) {
+            $appPage('not-found', 'Halaman Tidak Ditemukan', ['user' => $user, 'module' => $module], 404);
+        }
+        header('Content-Type: application/gzip');
+        header('Content-Disposition: attachment; filename="' . $name . '"');
+        readfile($file);
+        exit;
+    }
     // Unduh backup: hanya Super Admin, nama file divalidasi agar tidak keluar dari folder backup.
     if (isset($_GET['download'])) {
         $name = basename((string) $_GET['download']);
@@ -369,7 +396,9 @@ if ($path === '/app/platform/health') {
     }
     $checks = System::health();
     $backups = System::backups();
-    $appPage('platform-health', 'System Health', compact('user', 'module', 'checks', 'backups'));
+    $log = System::logTail(50);
+    $archives = System::archives();
+    $appPage('platform-health', 'System Health', compact('user', 'module', 'checks', 'backups', 'log', 'archives'));
 }
 
 $appPage('not-found', 'Halaman Tidak Ditemukan', ['user' => $user, 'module' => null], 404);

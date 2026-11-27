@@ -67,6 +67,9 @@ $r = $report;
             <?php endforeach; ?></tbody>
         </table></div>
         <?php endif; ?>
+        <p class="form-section">Setoran bank</p>
+        <p class="small"><?php foreach ($r['deposits'] as $d): ?><?= e($d['deposit_no']) ?> · <?= rp($d['amount']) ?> ke <?= e($d['bank_account']) ?> (<?= e(Deposits::STATUS[$d['status']]) ?>)<br><?php endforeach; ?>
+            Kas belum disetor sekarang: <b><?= rp($r['undeposited']) ?></b></p>
         <p class="form-section">Stok & transfer</p>
         <p class="small"><?= (int) $r['stock']['low'] ?> barang di bawah minimum · <?= (int) $r['stock']['out'] ?> habis · transfer diterima <?= (int) $r['transfers']['received'] ?>, dikirim <?= (int) $r['transfers']['sent'] ?>, dalam perjalanan <?= (int) $r['transfers']['transit'] ?></p>
         <?php if ($r['closing']): ?>

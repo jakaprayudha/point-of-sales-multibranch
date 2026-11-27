@@ -262,4 +262,17 @@
     window.addEventListener('offline', net);
     net();
     document.querySelectorAll('[data-reload]').forEach(function (a) { a.addEventListener('click', function (ev) { ev.preventDefault(); location.reload(); }); });
+
+    // Tutup shift: hitung per pecahan mengisi "uang tunai yang dihitung".
+    document.querySelectorAll('[data-denoms]').forEach(function (box) {
+        var form = box.closest('form'), target = form && form.querySelector('[name=closing_cash]'), out = box.querySelector('[data-denom-total]');
+        function sum() {
+            var total = 0;
+            box.querySelectorAll('[data-denom]').forEach(function (i) { total += (parseInt(i.value, 10) || 0) * parseInt(i.dataset.denom, 10); });
+            if (out) out.textContent = 'Rp ' + total.toLocaleString('id-ID');
+            if (target && total > 0) target.value = String(total);
+        }
+        box.addEventListener('input', sum);
+        sum();
+    });
 })();

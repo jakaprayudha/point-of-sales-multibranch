@@ -176,4 +176,50 @@ final class Forecast
         }
         return ['rows' => $rows, 'lead' => $lead, 'horizon' => $horizon, 'daily' => array_slice($daily, -42, null, true), 'projection' => $projection, 'is_store' => $isStore];
     }
+
+    public const AUTO_NOTE = 'Saran otomatis mingguan (Demand Forecast)';
+
+    /**
+     * Cron: setiap minggu (hari auto_pr_weekday) buat Purchase Request per gudang dari saran forecast berstatus "perlu pesan".
+     * Tidak dibuat bila gudang itu sudah punya PR otomatis yang masih menunggu persetujuan. PR tetap melewati persetujuan HO.
+     * @return int jumlah PR dibuat
+     */
+    public static function autoRequests(int $companyId, bool $force = false): int
+    {
+        if (Settings::get($companyId, 'auto_pr_enabled') !== '1' || (!$force && (int) date('N', clock()) !== (int) Settings::get($companyId, 'auto_pr_weekday'))) {
+            return 0;
+        }
+        $stmt = db()->prepare("SELECT u.id FROM users u JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+            WHERE u.company_id = ? AND u.is_active = 1 AND r.code = 'ho_admin' ORDER BY u.id LIMIT 1");
+        $stmt->execute([$companyId]);
+        $hoId = (int) $stmt->fetchColumn();
+        if (!$hoId) {
+            return 0;
+        }
+        $user = Auth::profile($hoId);
+        $stmt = db()->prepare("SELECT * FROM branches WHERE company_id = ? AND type <> 'branch' AND is_active = 1");
+        $stmt->execute([$companyId]);
+        $n = 0;
+        foreach ($stmt->fetchAll() as $wh) {
+            $open = db()->prepare("SELECT COUNT(*) FROM purchase_requests WHERE branch_id = ? AND status = 'submitted' AND note = ?");
+            $open->execute([$wh['id'], self::AUTO_NOTE]);
+            if ((int) $open->fetchColumn() > 0) {
+                continue;
+            }
+            $lines = [];
+            foreach (self::forBranch($companyId, $wh, 14)['rows'] as $r) {
+                if ($r['status'] === 'order' && $r['suggest'] > 0) {
+                    $lines[] = ['variant_id' => $r['id'], 'qty' => (string) $r['suggest'], 'note' => 'Saran forecast'];
+                }
+            }
+            if (!$lines) {
+                continue;
+            }
+            $id = Purchasing::createPr($user, $wh, array_slice($lines, 0, 100), date('Y-m-d', clock() + 7 * 86400), self::AUTO_NOTE);
+            Notifications::notify($companyId, Notifications::hoApprovers($companyId), 'approval', "PR otomatis {$wh['name']}: " . count($lines) . ' barang perlu dipesan',
+                'Dibuat dari saran Demand Forecast; periksa dan setujui.', "/app/purchasing/requests/$id", "auto-pr:$id");
+            $n++;
+        }
+        return $n;
+    }
 }

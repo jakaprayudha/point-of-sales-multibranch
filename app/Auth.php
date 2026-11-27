@@ -41,6 +41,17 @@ final class Auth
         }
 
         $user = self::withAccess($user);
+        // Sesi dicabut dari perangkat lain, atau IP tidak diizinkan untuk pengguna kantor pusat.
+        if (!Sessions::touch((int) $user['id'])) {
+            self::logout();
+            flash('info', 'Sesi ini telah diakhiri dari perangkat lain. Silakan login kembali.');
+            return null;
+        }
+        if (!Sessions::ipAllowed($user['company_id'] !== null ? (int) $user['company_id'] : null, $user['scope'])) {
+            self::logout();
+            flash('error', 'Akun kantor pusat hanya dapat dipakai dari jaringan yang diizinkan perusahaan.');
+            return null;
+        }
         if ($user['scope'] === 'branch' && !$user['branches']) {
             self::logout();
             flash('error', 'Cabang Anda sedang nonaktif. Hubungi Admin HO.');
@@ -225,12 +236,14 @@ final class Auth
             $_SESSION['intended'] = $intended;
         }
         db()->prepare('UPDATE users SET last_login_at = ? WHERE id = ?')->execute([now(), $user['id']]);
+        Sessions::start((int) $user['id']);
         self::$loaded = false;
         self::$user = null;
     }
 
     public static function logout(): void
     {
+        Sessions::end();
         $_SESSION = [];
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_regenerate_id(true);
@@ -445,7 +458,7 @@ final class Audit
         'sales.receipt_emailed' => 'Struk dikirim via email',
         'finance.expense_created' => 'Biaya dicatat',
         'finance.expense_voided' => 'Biaya dibatalkan',
-        'platform.backup_offsite' => 'Backup dikirim ke offsite', 'customers.points_adjusted' => 'Poin pelanggan disesuaikan', 'customers.loyalty_updated' => 'Pengaturan loyalitas diubah', 'pricing.promo_saved' => 'Promo otomatis disimpan', 'pricing.promo_toggled' => 'Status promo diubah', 'reports.staff_targets_updated' => 'Target staf diubah', 'reports.commission_updated' => 'Aturan komisi diubah', 'admin.data_imported' => 'Data diimpor', 'finance.closing_submitted' => 'Laporan tutup harian dikirim',
+        'platform.backup_offsite' => 'Backup dikirim ke offsite', 'customers.points_adjusted' => 'Poin pelanggan disesuaikan', 'customers.loyalty_updated' => 'Pengaturan loyalitas diubah', 'pricing.promo_saved' => 'Promo otomatis disimpan', 'pricing.promo_toggled' => 'Status promo diubah', 'reports.staff_targets_updated' => 'Target staf diubah', 'reports.commission_updated' => 'Aturan komisi diubah', 'finance.deposit_created' => 'Setoran bank dicatat', 'finance.deposit_verified' => 'Setoran bank diverifikasi', 'finance.deposit_voided' => 'Setoran bank dibatalkan', 'inventory.remnant_settings' => 'Pengaturan kain sisa diubah', 'finance.statement_sent' => 'Rekening koran dikirim', 'finance.reminder_settings' => 'Pengaturan pengingat piutang diubah', 'admin.whatsapp_updated' => 'Pengaturan WhatsApp diubah', 'sales.order_ready' => 'Pesanan ditandai siap diambil', 'customers.merged' => 'Pelanggan digabung', 'products.variants_merged' => 'Varian digabung', 'finance.tax_settings' => 'Pengaturan PPN diubah', 'finance.tax_invoices_created' => 'Faktur pajak dibuat', 'finance.tax_exported' => 'Faktur pajak diekspor', 'finance.tax_nsfp' => 'NSFP faktur dicatat', 'purchasing.auto_pr_settings' => 'Pengaturan PR otomatis diubah', 'purchasing.consignment_settled' => 'Tagihan konsinyasi dibuat', 'auth.sessions_revoked' => 'Sesi perangkat lain diakhiri', 'company.ip_allowlist_updated' => 'Pembatasan IP kantor pusat diubah', 'auth.login_ip_blocked' => 'Login diblokir (IP tidak diizinkan)', 'platform.log_rotated' => 'Log error diputar', 'reports.digest_settings' => 'Pengaturan ringkasan harian diubah', 'admin.catalog_updated' => 'Pengaturan katalog publik diubah', 'admin.data_imported' => 'Data diimpor', 'finance.closing_submitted' => 'Laporan tutup harian dikirim',
         'platform.backup_created' => 'Backup database dibuat',
         'platform.backup_downloaded' => 'Backup database diunduh',
         'warehouse.bins_updated' => 'Lokasi rak diubah',

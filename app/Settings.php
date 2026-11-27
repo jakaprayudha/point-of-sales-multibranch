@@ -53,6 +53,42 @@ final class Settings
         'acct_cash_difference' => '5103',
         'acct_expense' => '6199',
         'acct_loyalty' => '6201',
+        'acct_vat_out' => '2103',
+        'acct_consignment' => '2104',
+        // Katalog publik (Administration › Integrations): /katalog/{kode perusahaan}.
+        'catalog_enabled' => '0',
+        'catalog_show_prices' => '1',
+        'catalog_show_stock' => 'level',
+        'catalog_whatsapp' => '',
+        'catalog_indexable' => '0',
+        // Ringkasan harian pemilik (Reports › Ringkasan harian).
+        'digest_enabled' => '0',
+        'digest_emails' => '',
+        'digest_whatsapp' => '',
+        'digest_last' => '',
+        // Keamanan: IP/CIDR yang boleh dipakai pengguna kantor pusat (kosong = tanpa batas).
+        'security_ip_allowlist' => '',
+        // Saran pembelian otomatis (Inventory › Demand Forecast): aktif dan hari dibuat (1 = Senin … 7 = Minggu).
+        'auto_pr_enabled' => '0',
+        'auto_pr_weekday' => '1',
+        // PPN (Finance › Tax Invoices): status PKP, tarif, DPP nilai lain 11/12, harga termasuk PPN, kode satuan Coretax.
+        'vat_pkp' => '0',
+        'vat_rate' => '12',
+        'vat_dpp_other' => '1',
+        'vat_price_includes' => '1',
+        'vat_unit_m' => 'UM.0013',
+        'vat_unit_pcs' => 'UM.0018',
+        // WhatsApp ke pelanggan (Administration › Integrations): jenis pesan yang dikirim lewat gateway.
+        'wa_receipt' => '0',
+        'wa_order_ready' => '0',
+        'wa_birthday' => '0',
+        'wa_reminder' => '0',
+        // Pengingat piutang (Finance › Receivables): aktif dan berapa hari sebelum jatuh tempo.
+        'ar_reminder_enabled' => '0',
+        'ar_reminder_days_before' => '3',
+        // Kain sisa (Inventory › Remnants): batas panjang (m, 0 = nonaktif) dan diskon %.
+        'remnant_max_length' => '1.5',
+        'remnant_discount_pct' => '30',
         // Komisi staf (halaman Reports › Staff Performance).
         'commission_pct' => '0',
         'commission_bonus_pct' => '0',
@@ -68,7 +104,7 @@ final class Settings
     ];
 
     /** Kunci yang disimpan dari halamannya sendiri, bukan dari form System Settings. */
-    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_', 'loyalty_', 'birthday_', 'commission_'];
+    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_', 'loyalty_', 'birthday_', 'commission_', 'remnant_', 'ar_', 'wa_', 'vat_', 'auto_pr_', 'security_', 'digest_', 'catalog_'];
 
     public const ACCOUNTS = [
         'acct_cash' => 'Kas',
@@ -85,6 +121,8 @@ final class Settings
         'acct_cash_difference' => 'Selisih kas',
         'acct_expense' => 'Biaya operasional (bila kategori tanpa kode akun)',
         'acct_loyalty' => 'Biaya program loyalitas (poin ditukar)',
+        'acct_vat_out' => 'PPN Keluaran (bila PKP)',
+        'acct_consignment' => 'Hutang konsinyasi (barang titipan terjual)',
     ];
 
     /** Kunci yang diatur di Administration > Approval Settings, bukan di form System Settings. */
@@ -232,7 +270,11 @@ final class Settings
         $v = [];
         $errors = [];
         foreach (array_keys(self::ACCOUNTS) as $k) {
-            $v[$k] = trim((string) ($in[$k] ?? ''));
+            // Akun yang tidak dikirim form (mis. akun baru) tidak diubah.
+            if (!array_key_exists($k, $in)) {
+                continue;
+            }
+            $v[$k] = trim((string) $in[$k]);
             if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9.\-]{0,19}$/D', $v[$k])) {
                 $errors[$k] = 'Kode akun 1–20 karakter: huruf, angka, titik, atau tanda hubung.';
             }

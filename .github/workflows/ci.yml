@@ -57,6 +57,8 @@ jobs:
               'upload_dir' => __DIR__ . '/../storage/uploads-test',
               'backup' => ['dir' => __DIR__ . '/../storage/backups-test', 'keep' => 3],
               'payment' => ['qris' => ['provider' => 'fake', 'server_key' => 'SB-Mid-server-UJI-123']],
+              'whatsapp' => ['provider' => 'fake'],
+              'error_log_file' => __DIR__ . '/../storage/logs-test/php-error.log',
           ];
           PHP
           mkdir -p storage/sessions storage/logs storage/cache storage/uploads storage/backups

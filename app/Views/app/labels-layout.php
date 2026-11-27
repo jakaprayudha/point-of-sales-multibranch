@@ -18,6 +18,13 @@
         .label .barcode { display: block; width: 100%; }
         .label .code { font-family: "Courier New", monospace; text-align: center; letter-spacing: .5px; }
         .label .p { font-weight: 700; text-align: right; }
+        .qr-label { flex-direction: row; align-items: center; gap: 2mm; justify-content: flex-start; }
+        .qr-label .qr { flex: none; height: 100%; aspect-ratio: 1; }
+        .qr-label .qr svg { display: block; width: 100%; height: 100%; }
+        .qr-label .qr-text { min-width: 0; display: flex; flex-direction: column; gap: 1mm; }
+        .qr-label .code { text-align: left; font-weight: 700; }
+        .qr-label.big .t { font-size: 1.6em; }
+        .qr-label.big .code { font-size: 1.9em; }
         .size-50x30 .label { width: 50mm; height: 30mm; }
         .size-50x30 .barcode { height: 11mm; }
         .size-38x25 .label { width: 38mm; height: 25mm; font-size: 8px; }
@@ -41,5 +48,7 @@
 <body>
 <?= $content ?>
 <script src="<?= e(asset('js/print.js')) ?>" defer></script>
+<script src="<?= e(asset('js/qr.js')) ?>"></script>
+<script src="<?= e(asset('js/labels-qr.js')) ?>" defer></script>
 </body>
 </html>

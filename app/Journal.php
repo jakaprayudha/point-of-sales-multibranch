@@ -21,7 +21,7 @@ final class Journal
 {
     public const SOURCES = [
         'sale' => 'Penjualan', 'return' => 'Retur penjualan', 'deposit' => 'Uang muka pesanan', 'receipt' => 'Penerimaan piutang',
-        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'expense' => 'Biaya operasional', 'cash_diff' => 'Selisih kas',
+        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'expense' => 'Biaya operasional', 'deposit' => 'Setoran bank', 'consignment' => 'Tagihan konsinyasi', 'cash_diff' => 'Selisih kas',
     ];
 
     private static function methodAccount(string $method): string
@@ -58,9 +58,12 @@ final class Journal
             }
         };
 
+        $pkp = Tax::pkp($companyId);
         // ---- Penjualan dan HPP
         $sales = $q("SELECT s.id, s.sale_no, s.created_at, s.subtotal, s.discount_total, s.promo_total, s.voucher_amount, s.change_amount, s.customer_name, b.code AS branch,
-                (SELECT COALESCE(SUM(l.base_qty * l.unit_cost), 0) FROM sale_lines l WHERE l.sale_id = s.id AND l.unit_cost IS NOT NULL) AS cogs
+                (SELECT COALESCE(SUM(l.base_qty * l.unit_cost), 0) FROM sale_lines l WHERE l.sale_id = s.id AND l.unit_cost IS NOT NULL) AS cogs,
+                (SELECT COALESCE(SUM(l.base_qty * l.unit_cost), 0) FROM sale_lines l JOIN product_variants v ON v.id = l.variant_id JOIN products p ON p.id = v.product_id
+                    WHERE l.sale_id = s.id AND l.unit_cost IS NOT NULL AND p.consignment_supplier_id IS NOT NULL) AS cogs_cons
             FROM sales s JOIN branches b ON b.id = s.branch_id WHERE s.company_id = ? AND s.status = 'completed' AND s.created_at >= ? AND s.created_at < ? AND s.branch_id IN ($in)",
             array_merge([$companyId], $b, $ids));
         $pay = [];
@@ -76,20 +79,34 @@ final class Journal
                 $lines[] = [self::methodAccount($m), $m === 'cash' ? $amt - (float) $s['change_amount'] : $amt, 0.0];
             }
             $lines[] = ['acct_sales_discount', (float) $s['discount_total'] + (float) $s['promo_total'] + (float) $s['voucher_amount'], 0.0];
-            $lines[] = ['acct_sales', 0.0, (float) $s['subtotal']];
+            // PKP: PPN keluaran dipisah dari pendapatan penjualan.
+            $vat = $pkp ? (float) Tax::split($companyId, (string) ((float) $s['subtotal'] - (float) $s['discount_total'] - (float) $s['promo_total'] - (float) $s['voucher_amount']))['ppn'] : 0.0;
+            $lines[] = ['acct_sales', 0.0, (float) $s['subtotal'] - $vat];
+            if ($vat) {
+                $lines[] = ['acct_vat_out', 0.0, $vat];
+            }
             $lines[] = ['acct_cogs', round((float) $s['cogs'], 2), 0.0];
-            $lines[] = ['acct_inventory', 0.0, round((float) $s['cogs'], 2)];
+            // Barang titipan: pokoknya menjadi hutang konsinyasi, bukan pengurang persediaan sendiri.
+            $lines[] = ['acct_inventory', 0.0, round((float) $s['cogs'] - (float) $s['cogs_cons'], 2)];
+            $lines[] = ['acct_consignment', 0.0, round((float) $s['cogs_cons'], 2)];
             $add($s['created_at'], 'sale', $s['sale_no'], $s['branch'], 'Penjualan ' . ($s['customer_name'] ?: 'umum'), $lines);
         }
 
         // ---- Retur
         foreach ($q("SELECT r.return_no, r.created_at, r.refund_amount, r.refund_method, r.item_condition, b.code AS branch, s.sale_no,
-                (SELECT COALESCE(SUM(rl.base_qty * l.unit_cost), 0) FROM sales_return_lines rl JOIN sale_lines l ON l.id = rl.sale_line_id WHERE rl.return_id = r.id AND l.unit_cost IS NOT NULL) AS cost
+                (SELECT COALESCE(SUM(rl.base_qty * l.unit_cost), 0) FROM sales_return_lines rl JOIN sale_lines l ON l.id = rl.sale_line_id WHERE rl.return_id = r.id AND l.unit_cost IS NOT NULL) AS cost,
+                (SELECT COALESCE(SUM(rl.base_qty * l.unit_cost), 0) FROM sales_return_lines rl JOIN sale_lines l ON l.id = rl.sale_line_id JOIN product_variants v ON v.id = l.variant_id
+                    JOIN products p ON p.id = v.product_id WHERE rl.return_id = r.id AND l.unit_cost IS NOT NULL AND p.consignment_supplier_id IS NOT NULL) AS cost_cons
             FROM sales_returns r JOIN branches b ON b.id = r.branch_id JOIN sales s ON s.id = r.sale_id
             WHERE r.company_id = ? AND r.created_at >= ? AND r.created_at < ? AND r.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $r) {
-            $lines = [['acct_sales_return', (float) $r['refund_amount'], 0.0], [self::methodAccount($r['refund_method']), 0.0, (float) $r['refund_amount']]];
+            $rvat = $pkp ? (float) Tax::split($companyId, (string) $r['refund_amount'])['ppn'] : 0.0;
+            $lines = [['acct_sales_return', (float) $r['refund_amount'] - $rvat, 0.0], [self::methodAccount($r['refund_method']), 0.0, (float) $r['refund_amount']]];
+            if ($rvat) {
+                $lines[] = ['acct_vat_out', $rvat, 0.0];
+            }
             if ($r['item_condition'] === 'good') {
-                $lines[] = ['acct_inventory', round((float) $r['cost'], 2), 0.0];
+                $lines[] = ['acct_inventory', round((float) $r['cost'] - (float) $r['cost_cons'], 2), 0.0];
+                $lines[] = ['acct_consignment', round((float) $r['cost_cons'], 2), 0.0];
                 $lines[] = ['acct_cogs', 0.0, round((float) $r['cost'], 2)];
             }
             $add($r['created_at'], 'return', $r['return_no'], $r['branch'], 'Retur atas ' . $r['sale_no'], $lines);
@@ -165,6 +182,18 @@ final class Journal
             $acct = $e['account_code'] ? 'raw:' . $e['account_code'] . ':' . $e['category'] : 'acct_expense';
             $add($e['expense_date'] . ' 12:00:00', 'expense', $e['expense_no'], $e['branch'], $e['category'] . ': ' . $e['description'],
                 [[$acct, (float) $e['amount'], 0.0], [in_array($e['method'], ['drawer', 'cash'], true) ? 'acct_cash' : 'acct_bank', 0.0, (float) $e['amount']]]);
+        }
+
+        // ---- Tagihan konsinyasi: Dr Hutang konsinyasi, Cr Hutang usaha (perusahaan, lokasi "HO")
+        foreach ($q("SELECT settlement_no, created_at, amount FROM consignment_settlements WHERE company_id = ? AND created_at >= ? AND created_at < ?", array_merge([$companyId], $b)) as $cs) {
+            $add($cs['created_at'], 'consignment', $cs['settlement_no'], 'HO', 'Tagihan konsinyasi', [['acct_consignment', (float) $cs['amount'], 0.0], ['acct_payable', 0.0, (float) $cs['amount']]]);
+        }
+
+        // ---- Setoran kas ke bank: Dr Bank, Cr Kas
+        foreach ($q("SELECT d.deposit_no, d.deposit_date, d.amount, d.bank_account, b.code AS branch FROM cash_deposits d JOIN branches b ON b.id = d.branch_id
+            WHERE d.company_id = ? AND d.status <> 'void' AND d.deposit_date BETWEEN ? AND ? AND d.branch_id IN ($in)", array_merge([$companyId, $from, $to], $ids)) as $d) {
+            $add($d['deposit_date'] . ' 17:00:00', 'deposit', $d['deposit_no'], $d['branch'], 'Setoran ke ' . $d['bank_account'],
+                [['acct_bank', (float) $d['amount'], 0.0], ['acct_cash', 0.0, (float) $d['amount']]]);
         }
 
         // ---- Selisih kas shift

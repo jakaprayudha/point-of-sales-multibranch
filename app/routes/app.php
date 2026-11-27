@@ -117,7 +117,10 @@ switch ($path) {
 
             if (RateLimit::tooMany('login', $key, 5, 900) || RateLimit::tooMany('login_ip', ip_hash(), 30, 900)) {
                 $error = 'Terlalu banyak percobaan login. Silakan coba lagi dalam 15 menit.';
-            } elseif ($user = Auth::attempt($login, $password)) {
+            } elseif (($user = Auth::attempt($login, $password)) && !Sessions::ipAllowed($user['company_id'] !== null ? (int) $user['company_id'] : null, Auth::profile((int) $user['id'])['scope'] ?? 'branch')) {
+                Audit::log('auth.login_ip_blocked', $user['company_id'], (int) $user['id'], 'user', (string) $user['id'], ['ip' => Sessions::mask((string) ($_SERVER['REMOTE_ADDR'] ?? ''))]);
+                $error = 'Akun kantor pusat hanya dapat login dari jaringan yang diizinkan perusahaan.';
+            } elseif ($user) {
                 RateLimit::clear('login', $key);
                 // Login 2 langkah: password benar, lanjut minta kode authenticator.
                 if (Totp::enabled((int) $user['id'])) {
