@@ -22,7 +22,7 @@
     <div class="row"><span>Alasan</span><span><?= e(Sales::RETURN_REASONS[$ret['reason']] ?? '') ?></span></div>
     <div class="row"><span>Kondisi</span><span><?= $ret['item_condition'] === 'good' ? 'Baik' : 'Rusak' ?></span></div>
     <div class="row total"><span>DIKEMBALIKAN</span><span><?= Num::format($ret['refund_amount']) ?></span></div>
-    <div class="row"><span>Melalui</span><span><?= e(Pos::PAYMENT_METHODS[$ret['refund_method']] ?? '') ?></span></div>
+    <div class="row"><span>Melalui</span><span><?= e(Pos::PAYMENT_LABELS[$ret['refund_method']] ?? '') ?></span></div>
     <hr>
     <p class="center muted">Tanda tangan pelanggan</p>
     <p class="center" style="margin-top:28px">(............................)</p>

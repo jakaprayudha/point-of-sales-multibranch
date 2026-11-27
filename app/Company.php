@@ -29,8 +29,11 @@ final class Company
         'sales.*',
         'customers.*',
         'finance.cash.manage',
+        'finance.receivables.manage',
         'transfers.*',
-        'reports.sales.view',
+        'inventory.overview.view', 'inventory.ledger.view', 'inventory.rolls.view', 'inventory.reservations.view', 'inventory.opname.manage',
+        'purchasing.requests.manage',
+        'reports.sales.view', 'reports.inventory.view',
     ];
 
     /** Kasir: POS dan shift kasir. Void dan retur diproses Admin Cabang. */

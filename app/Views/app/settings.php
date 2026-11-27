@@ -62,7 +62,7 @@ $v = fn (string $k) => (string) ($values[$k] ?? '');
 
             <section class="panel">
                 <div class="panel-head"><h2>Kebijakan penjualan</h2></div>
-                <?= form_field('return_days', 'Batas retur (hari sejak transaksi)', 'text', $v('return_days'), $errors['return_days'] ?? null, ['required' => true, 'inputmode' => 'numeric', 'maxlength' => 3], 'Lewat batas ini, retur hanya dapat diproses pengguna kantor pusat. Batas diskon diatur per peran di Users &amp; Roles.') ?>
+                <?= form_field('return_days', 'Batas retur (hari sejak transaksi)', 'text', $v('return_days'), $errors['return_days'] ?? null, ['required' => true, 'inputmode' => 'numeric', 'maxlength' => 3], 'Lewat batas ini, retur hanya dapat diproses pengguna kantor pusat. Batas diskon, PO, void, dan koreksi stok diatur di <a href="/app/admin/approvals">Approval Settings</a>.') ?>
             </section>
         </div>
     </div>

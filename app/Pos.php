@@ -63,8 +63,11 @@ final class Pos
         'ewallet' => 'E-Wallet',
     ];
 
-    /** Label untuk tampilan, termasuk uang muka pesanan yang tidak dipilih kasir. */
-    public const PAYMENT_LABELS = self::PAYMENT_METHODS + ['dp' => 'Uang muka pesanan'];
+    /** Pembayaran tempo: menjadi piutang pelanggan, dalam batas kredit pelanggan. */
+    public const CREDIT = 'tempo';
+
+    /** Label untuk tampilan, termasuk uang muka pesanan dan tempo yang tidak termasuk metode kas. */
+    public const PAYMENT_LABELS = self::PAYMENT_METHODS + ['tempo' => 'Tempo (piutang)', 'dp' => 'Uang muka pesanan'];
 
     /**
      * Batas diskon transaksi (persen dari subtotal): nilai terbesar dari peran pengguna, diatur di Users & Roles.
@@ -191,9 +194,15 @@ final class Pos
         if (bccomp($left, $roll['initial_length'], 3) > 0) {
             throw new PosError("Roll {$roll['roll_code']} akan melebihi panjang awalnya.");
         }
+        $status = $roll['status'] ?? 'available';
+        if (in_array($status, ['in_transit', 'lost'], true)) {
+            throw new PosError("Roll {$roll['roll_code']} sedang dalam transfer atau hilang. Selesaikan transfer terlebih dahulu.");
+        }
+        // Roll yang dipilih untuk transfer, rusak, atau dikarantina mempertahankan statusnya.
+        $newStatus = in_array($status, ['reserved', 'damaged', 'quarantine'], true) ? $status : self::rollStatus($left, $roll['initial_length']);
         $now = now();
         db()->prepare('UPDATE rolls SET remaining_length = ?, status = ?, updated_at = ? WHERE id = ?')
-            ->execute([$left, self::rollStatus($left, $roll['initial_length']), $now, $roll['id']]);
+            ->execute([$left, $newStatus, $now, $roll['id']]);
         db()->prepare('INSERT INTO inventory_movements (company_id, branch_id, variant_id, roll_id, type, qty, uom, ref_type, ref_id, created_by, created_at)
             VALUES (?, ?, ?, ?, ?, ?, \'m\', ?, ?, ?, ?)')
             ->execute([$roll['company_id'], $roll['branch_id'], $roll['variant_id'], $roll['id'], $type, $length, $refType, $refId, $userId, $now]);
@@ -304,7 +313,7 @@ final class Pos
     /** Nomor berikutnya secara atomik, misalnya INV/BDG-01/2611/0001. */
     public static function nextNumber(int $companyId, string $docType, string $branchCode): string
     {
-        $period = date('ym');
+        $period = date('ym', clock());
         $scope = $branchCode . '/' . $period;
         db()->prepare('INSERT INTO document_sequences (company_id, doc_type, scope_key, last_no) VALUES (?, ?, ?, LAST_INSERT_ID(1))
             ON DUPLICATE KEY UPDATE last_no = LAST_INSERT_ID(last_no + 1)')->execute([$companyId, $docType, $scope]);
@@ -339,6 +348,16 @@ final class Pos
             throw new PosError('Keranjang masih kosong.');
         }
         $customer = mb_substr(trim((string) ($input['customer_name'] ?? '')), 0, 120);
+        // Pelanggan terdaftar: harga kelompok/price list dan pembayaran tempo.
+        $cust = null;
+        if ((int) ($input['customer_id'] ?? 0) > 0) {
+            $cust = Customers::find($companyId, (int) $input['customer_id']);
+            if (!$cust || !$cust['is_active']) {
+                throw new PosError('Pelanggan tidak ditemukan atau nonaktif.');
+            }
+            $customer = $cust['name'];
+        }
+        $groupId = $cust && $cust['group_id'] !== null ? (int) $cust['group_id'] : null;
 
         $pdo = db();
         $pdo->beginTransaction();
@@ -418,14 +437,16 @@ final class Pos
                     $allocs = [];
                     $unitNeed[(int) $variant['id']] = bcadd($unitNeed[(int) $variant['id']] ?? '0', $qty, 3);
                 }
+                // Harga dari pricing engine (kelompok pelanggan, price list, minimum qty), dihitung di server.
+                $price = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $variant['id']), $base)['price'];
                 $lines[] = [
                     'variant' => $variant,
                     'uom' => $uom,
                     'qty' => $qty,
                     'base' => $base,
                     'allocs' => $allocs,
-                    'price' => $variant['price'],
-                    'total' => Num::round(bcmul($variant['price'], $base, 6), 0),
+                    'price' => $price,
+                    'total' => Num::round(bcmul($price, $base, 6), 0),
                 ];
             }
 
@@ -473,7 +494,19 @@ final class Pos
             if (bccomp($discount, $maxDiscount, 2) > 0) {
                 throw new PosError("Diskon melebihi batas peran Anda ($limitPct% = Rp " . Num::format($maxDiscount) . ').');
             }
-            $total = bcsub($subtotal, $discount, 2);
+            // Voucher memotong setelah diskon kasir dan tidak dihitung dalam batas diskon peran.
+            $voucher = null;
+            $voucherAmount = '0';
+            $voucherCode = trim((string) ($input['voucher_code'] ?? ''));
+            if ($voucherCode !== '') {
+                $vd = Pricing::voucherDiscount($companyId, $voucherCode, bcsub($subtotal, $discount, 2), true);
+                $voucher = $vd['voucher'];
+                $voucherAmount = $vd['amount'];
+            }
+            $total = bcsub(bcsub($subtotal, $discount, 2), $voucherAmount, 2);
+            if (bccomp($total, '0', 2) < 0) {
+                throw new PosError('Diskon melebihi subtotal.');
+            }
 
             $paymentsIn = $input['payments'] ?? [];
             $dp = $order ? $order['dp_amount'] : '0';
@@ -483,6 +516,7 @@ final class Pos
             $payments = [];
             $paid = '0';
             $cash = '0';
+            $credit = '0';
             // Uang muka pesanan dihitung sebagai bagian pembayaran (bukan kas baru di shift ini).
             if (bccomp($dp, '0', 2) > 0) {
                 $payments[] = ['method' => 'dp', 'amount' => $dp, 'reference' => $order['order_no']];
@@ -491,8 +525,18 @@ final class Pos
             foreach ($paymentsIn as $p) {
                 $method = (string) ($p['method'] ?? '');
                 $amount = Num::parse((string) ($p['amount'] ?? ''), 2);
-                if (!isset(self::PAYMENT_METHODS[$method]) || $amount === null || Num::isZero($amount)) {
+                if ((!isset(self::PAYMENT_METHODS[$method]) && $method !== self::CREDIT) || $amount === null || Num::isZero($amount)) {
                     throw new PosError('Pembayaran tidak valid.');
+                }
+                if ($method === self::CREDIT) {
+                    if (!$cust) {
+                        throw new PosError('Pembayaran tempo hanya untuk pelanggan terdaftar.');
+                    }
+                    $credit = bcadd($credit, $amount, 2);
+                    $availableCredit = bcsub($cust['credit_limit'], $cust['outstanding'], 2);
+                    if (bccomp($credit, $availableCredit, 2) > 0) {
+                        throw new PosError('Melebihi sisa limit kredit ' . $cust['name'] . ' (Rp ' . Num::format(max(0, (float) $availableCredit)) . ').');
+                    }
                 }
                 $payments[] = ['method' => $method, 'amount' => $amount, 'reference' => mb_substr(trim((string) ($p['reference'] ?? '')), 0, 60) ?: null];
                 $paid = bcadd($paid, $amount, 2);
@@ -512,27 +556,34 @@ final class Pos
             // ---- Simpan penjualan.
             $now = now();
             $saleNo = self::nextNumber($companyId, 'INV', $branch['code']);
-            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, order_id, sale_no, idempotency_key, customer_name, subtotal, discount_total,
-                    total, paid_total, change_amount, status, cashier_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
-                ->execute([$companyId, $branchId, $shift['id'], $order ? $order['id'] : null, $saleNo, $key, $customer ?: null, $subtotal, $discount,
-                    $total, $paid, $change, $user['id'], $now]);
+            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, order_id, sale_no, idempotency_key, customer_name, customer_id, subtotal, discount_total,
+                    voucher_code, voucher_amount, total, paid_total, change_amount, status, cashier_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
+                ->execute([$companyId, $branchId, $shift['id'], $order ? $order['id'] : null, $saleNo, $key, $customer ?: null, $cust ? $cust['id'] : null, $subtotal, $discount,
+                    $voucher ? $voucher['code'] : null, $voucherAmount, $total, $paid, $change, $user['id'], $now]);
             $saleId = (int) $pdo->lastInsertId();
+            if ($voucher) {
+                $pdo->prepare('UPDATE vouchers SET used_count = used_count + 1 WHERE id = ?')->execute([$voucher['id']]);
+            }
+            if (bccomp($credit, '0', 2) > 0) {
+                $pdo->prepare("INSERT INTO receivables (company_id, customer_id, branch_id, sale_id, amount, due_date, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?)")
+                    ->execute([$companyId, $cust['id'], $branchId, $saleId, $credit, date('Y-m-d', clock() + (int) $cust['payment_terms'] * 86400), $now]);
+            }
             if ($order) {
                 $pdo->prepare('DELETE FROM stock_reservations WHERE order_id = ?')->execute([$order['id']]);
                 $pdo->prepare("UPDATE sales_orders SET status = 'completed', sale_id = ?, closed_at = ?, closed_by = ? WHERE id = ?")
                     ->execute([$saleId, $now, $user['id'], $order['id']]);
             }
 
-            $insLine = $pdo->prepare('INSERT INTO sale_lines (sale_id, variant_id, sku, description, uom, qty, base_qty, unit_price, line_total)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
+            $insLine = $pdo->prepare('INSERT INTO sale_lines (sale_id, variant_id, sku, description, uom, qty, base_qty, unit_price, unit_cost, line_total)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
             $insAlloc = $pdo->prepare('INSERT INTO sale_line_rolls (sale_line_id, roll_id, length) VALUES (?, ?, ?)');
             $insMove = $pdo->prepare('INSERT INTO inventory_movements (company_id, branch_id, variant_id, roll_id, type, qty, uom, ref_type, ref_id, created_by, created_at)
                 VALUES (?, ?, ?, ?, \'sales_issue\', ?, ?, \'sale\', ?, ?, ?)');
             foreach ($lines as $line) {
                 $v = $line['variant'];
                 $desc = trim($v['product_name'] . ' ' . ($v['color_name'] ?? '') . ($v['pattern'] ? ' ' . $v['pattern'] : ''));
-                $insLine->execute([$saleId, $v['id'], $v['sku'], $desc, $line['uom'], $line['qty'], $line['base'], $line['price'], $line['total']]);
+                $insLine->execute([$saleId, $v['id'], $v['sku'], $desc, $line['uom'], $line['qty'], $line['base'], $line['price'], $v['cost_price'], $line['total']]);
                 $lineId = (int) $pdo->lastInsertId();
                 foreach ($line['allocs'] as $rollId => $len) {
                     $insAlloc->execute([$lineId, $rollId, $len]);
@@ -591,7 +642,7 @@ final class Pos
 
     private static function lockVariant(int $companyId, int $variantId): array|false
     {
-        $stmt = db()->prepare('SELECT v.id, v.sku, v.color_name, v.pattern, v.price, p.name AS product_name, p.sell_mode
+        $stmt = db()->prepare('SELECT v.id, v.sku, v.color_name, v.pattern, v.price, v.cost_price, p.name AS product_name, p.sell_mode
             FROM product_variants v JOIN products p ON p.id = v.product_id
             WHERE v.id = ? AND v.company_id = ? AND v.is_active = 1 AND p.is_active = 1');
         $stmt->execute([$variantId, $companyId]);

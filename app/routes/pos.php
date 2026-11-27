@@ -71,7 +71,8 @@ if ($path === '/app/sales/pos') {
     ]);
 }
 
-if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\d+)$#', $path, $vm) || $path === '/app/sales/pos/checkout') {
+if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\d+)$#', $path, $vm) || $path === '/app/sales/pos/checkout'
+    || $path === '/app/sales/pos/customers' || $path === '/app/sales/pos/voucher') {
     $user = Auth::user();
     if ($user === null) {
         json_response(['error' => 'Sesi berakhir. Silakan login kembali.'], 401);
@@ -89,8 +90,27 @@ if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\
         json_response(['results' => Pos::search($companyId, $branchId, mb_substr((string) ($_GET['q'] ?? ''), 0, 80), $exceptOrder)]);
     }
     if (isset($vm[1])) {
+        // Harga bertingkat sesuai kelompok pelanggan terpilih (divalidasi milik perusahaan ini).
+        $groupId = (int) ($_GET['group'] ?? 0);
+        $groupId = $groupId > 0 && Customers::findGroup($companyId, $groupId) ? $groupId : null;
         $variant = Pos::variantDetail($companyId, $branchId, (int) $vm[1], $exceptOrder);
+        if ($variant) {
+            $variant['tiers'] = array_map(fn ($t) => ['min' => (int) bcmul($t['min'], '1000', 0), 'price' => (int) $t['price'], 'source' => $t['source']],
+                Pricing::tiers($companyId, $branchId, $groupId, (int) $variant['id']));
+        }
         $variant ? json_response(['variant' => $variant]) : json_response(['error' => 'Barang tidak ditemukan.'], 404);
+    }
+    if ($path === '/app/sales/pos/customers') {
+        json_response(['results' => Customers::search($companyId, mb_substr((string) ($_GET['q'] ?? ''), 0, 60))]);
+    }
+    if ($path === '/app/sales/pos/voucher') {
+        $subtotal = Num::parse((string) ($_GET['subtotal'] ?? '0'), 2) ?? '0';
+        try {
+            $vd = Pricing::voucherDiscount($companyId, mb_substr((string) ($_GET['code'] ?? ''), 0, 30), $subtotal);
+            json_response(['ok' => true, 'code' => $vd['voucher']['code'], 'amount' => (int) $vd['amount'], 'description' => $vd['voucher']['description']]);
+        } catch (PosError $ex) {
+            json_response(['error' => $ex->getMessage()], 422);
+        }
     }
     if ($method !== 'POST') {
         json_response(['error' => 'Metode tidak didukung.'], 405);
@@ -176,18 +196,42 @@ if ($path === '/app/sales/history' || preg_match('#^/app/sales/history/(\d+)$#',
         if (!$sale) {
             $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
         }
-        if ($method === 'POST' && input('action') === 'void') {
+        if ($method === 'POST' && in_array(input('action'), ['void', 'void_approve', 'void_reject'], true)) {
+            $action = input('action');
             try {
                 if (!Auth::can('sales.history.manage')) {
                     throw new PosError('Anda tidak memiliki izin untuk void transaksi. Minta Admin Cabang atau kepala cabang.');
                 }
-                Sales::void($user, (int) $sale['id'], input('reason'));
-                Audit::log('sales.void', $companyId, (int) $user['id'], 'sale', (string) $sale['id'], ['sale_no' => $sale['sale_no'], 'reason' => input('reason')]);
-                flash('success', "Transaksi {$sale['sale_no']} dibatalkan. Stok sudah dikembalikan.");
+                if ($action === 'void' && Sales::voidNeedsApproval($user, $sale)) {
+                    // Di atas batas Approval Settings: ajukan ke kantor pusat.
+                    Sales::requestVoid($user, $sale, input('reason'));
+                    Audit::log('sales.void_requested', $companyId, (int) $user['id'], 'sale', (string) $sale['id'], ['sale_no' => $sale['sale_no'], 'reason' => input('reason')]);
+                    flash('info', "Permintaan void {$sale['sale_no']} diajukan ke kantor pusat. Jangan tutup shift sebelum disetujui.");
+                } elseif ($action === 'void') {
+                    Sales::void($user, (int) $sale['id'], input('reason'));
+                    Audit::log('sales.void', $companyId, (int) $user['id'], 'sale', (string) $sale['id'], ['sale_no' => $sale['sale_no'], 'reason' => input('reason')]);
+                    flash('success', "Transaksi {$sale['sale_no']} dibatalkan. Stok sudah dikembalikan.");
+                } else {
+                    if ($user['scope'] !== 'company') {
+                        throw new PosError('Persetujuan void hanya oleh kantor pusat.');
+                    }
+                    if (empty($sale['void_requested_at'])) {
+                        throw new PosError('Tidak ada permintaan void yang menunggu.');
+                    }
+                    if ($action === 'void_approve') {
+                        Sales::void($user, (int) $sale['id'], (string) $sale['void_request_reason']);
+                        Audit::log('sales.void', $companyId, (int) $user['id'], 'sale', (string) $sale['id'], ['sale_no' => $sale['sale_no'], 'reason' => $sale['void_request_reason'], 'approved_request' => true]);
+                        flash('success', "Void {$sale['sale_no']} disetujui. Stok sudah dikembalikan.");
+                    } else {
+                        Sales::rejectVoid($sale);
+                        Audit::log('sales.void_rejected', $companyId, (int) $user['id'], 'sale', (string) $sale['id'], ['sale_no' => $sale['sale_no'], 'note' => input('note')]);
+                        flash('info', "Permintaan void {$sale['sale_no']} ditolak. Transaksi tetap berlaku.");
+                    }
+                }
             } catch (PosError $ex) {
                 flash('error', $ex->getMessage());
             }
-            redirect('/app/sales/history/' . $sale['id']);
+            redirect(input('back') === 'approvals' ? '/app/admin/approvals' : '/app/sales/history/' . $sale['id']);
         }
         $module = $module + ['crumb' => $sale['sale_no']];
         $appPage('sale-detail', $sale['sale_no'], compact('user', 'module', 'sale'));

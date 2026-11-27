@@ -26,10 +26,11 @@
     <hr>
     <div class="row"><span>Subtotal</span><span><?= Num::format($sale['subtotal']) ?></span></div>
     <?php if ((float) $sale['discount_total']): ?><div class="row"><span>Diskon</span><span>-<?= Num::format($sale['discount_total']) ?></span></div><?php endif; ?>
+    <?php if ((float) ($sale['voucher_amount'] ?? 0)): ?><div class="row"><span>Voucher <?= e($sale['voucher_code']) ?></span><span>-<?= Num::format($sale['voucher_amount']) ?></span></div><?php endif; ?>
     <div class="row total"><span>TOTAL</span><span><?= Num::format($sale['total']) ?></span></div>
     <hr>
     <?php foreach ($sale['payments'] as $p): ?>
-    <div class="row"><span><?= e(Pos::PAYMENT_METHODS[$p['method']] ?? $p['method']) ?></span><span><?= Num::format($p['amount']) ?></span></div>
+    <div class="row"><span><?= e(Pos::PAYMENT_LABELS[$p['method']] ?? $p['method']) ?></span><span><?= Num::format($p['amount']) ?></span></div>
     <?php endforeach; ?>
     <div class="row"><span>Kembali</span><span><?= Num::format($sale['change_amount']) ?></span></div>
     <hr>

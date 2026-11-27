@@ -1,5 +1,5 @@
 <?php
-/** @var array $companies @var array $logs @var array $filter @var int $page @var int $pages @var int $total */
+/** @var array $companies @var array $logs @var array $filter @var int $pageNo @var int $pages @var int $total */
 $query = fn (array $over) => '/app/platform/audit?' . http_build_query(array_filter($over + $filter, fn ($v) => $v !== '' && $v !== null));
 $tone = fn (string $a) => str_contains($a, 'deactivated') ? 'off' : (str_starts_with($a, 'auth.') ? 'info' : 'ok');
 ?>
@@ -60,9 +60,9 @@ $tone = fn (string $a) => str_contains($a, 'deactivated') ? 'off' : (str_starts_
     </div>
     <?php if ($pages > 1): ?>
     <nav class="pager" aria-label="Halaman audit log">
-        <?php if ($page > 1): ?><a class="btn btn-ghost btn-sm" href="<?= e($query(['page' => $page - 1])) ?>">← Sebelumnya</a><?php endif; ?>
-        <span>Halaman <?= $page ?> dari <?= $pages ?></span>
-        <?php if ($page < $pages): ?><a class="btn btn-ghost btn-sm" href="<?= e($query(['page' => $page + 1])) ?>">Berikutnya →</a><?php endif; ?>
+        <?php if ($pageNo > 1): ?><a class="btn btn-ghost btn-sm" href="<?= e($query(['page' => $pageNo - 1])) ?>">← Sebelumnya</a><?php endif; ?>
+        <span>Halaman <?= $pageNo ?> dari <?= $pages ?></span>
+        <?php if ($pageNo < $pages): ?><a class="btn btn-ghost btn-sm" href="<?= e($query(['page' => $pageNo + 1])) ?>">Berikutnya →</a><?php endif; ?>
     </nav>
     <?php endif; ?>
     <?php endif; ?>

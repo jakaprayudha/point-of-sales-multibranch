@@ -27,8 +27,18 @@
         usedRoll: {},         // roll_id -> mm yang sudah ada di keranjang
         usedUnit: {},         // variant_id -> pcs yang sudah ada di keranjang
         payments: [],         // [{method, amount}]
+        customer: null,       // pelanggan terdaftar {id, name, group_id, credit_available, ...}
+        voucher: null,        // {code, amount}
         busy: false
     };
+    var groupParam = function () { return state.customer && state.customer.group_id ? 'group=' + state.customer.group_id : ''; };
+    function qs() { return [orderParam, groupParam()].filter(Boolean).join('&'); }
+    /** Harga terendah dari tingkatan harga (pricing engine server) untuk kuantitas dalam per seribu (mm / pcs×1000). */
+    function priceFor(tiers, milliQty) {
+        var best = null;
+        (tiers || []).forEach(function (t) { if (t.min <= milliQty && (best === null || t.price < best.price)) best = t; });
+        return best;
+    }
 
     // ------------------------------------------------------------ Helper angka
     function uuid() {
@@ -153,7 +163,7 @@
 
     // ------------------------------------------------------------ Barang terpilih
     function selectVariant(id, rollId) {
-        return api('/app/sales/pos/variant/' + id + (orderParam ? '?' + orderParam : '')).then(function (data) {
+        return api('/app/sales/pos/variant/' + id + (qs() ? '?' + qs() : '')).then(function (data) {
             if (data.error) { showError(data.error); return; }
             state.variant = data.variant;
             state.variant.priceInt = toRupiah(data.variant.price);
@@ -243,8 +253,9 @@
             if (!pcsMilli) return { error: 'Jumlah harus bilangan bulat.' };
             var pcs = pcsMilli / 1000, have = Math.floor(parseFloat(v.stock)) - (state.usedUnit[v.id] || 0);
             if (pcs > have) return { error: 'Stok tidak cukup: tersisa ' + have.toLocaleString('id-ID') + ' pcs.' };
-            return { variant_id: v.id, label: v.label, sku: v.sku, sell_mode: 'unit', uom: 'pcs', qty: String(pcs), pcs: pcs,
-                price: v.priceInt, total: v.priceInt * pcs, allocs: [], text: pcs + ' pcs × ' + money(v.priceInt) };
+            var tp = priceFor(v.tiers, pcsMilli), up = tp ? tp.price : v.priceInt;
+            return { variant_id: v.id, label: v.label, sku: v.sku, sell_mode: 'unit', uom: 'pcs', qty: String(pcs), pcs: pcs, tiers: v.tiers, baseText: pcs + ' pcs',
+                price: up, total: up * pcs, allocs: [], source: tp && tp.price < v.priceInt ? tp.source : '', text: pcs + ' pcs × ' + money(up) };
         }
         var uom = document.querySelector('#it-uom input:checked').value;
         var milli = parseMilli($('it-qty').value, decFor(uom));
@@ -264,9 +275,11 @@
         if (need > 0) return { error: 'Stok tidak cukup: total sisa semua roll ' + len(mm - need) + '.' };
         var qtyText = decimalStr(milli, decFor(uom));
         var shown = (milli / 1000).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 3 }) + (uom === 'yd' ? ' yd' : ' m');
-        return { variant_id: v.id, label: v.label, sku: v.sku, sell_mode: 'length', uom: uom, qty: qtyText, mm: mm,
-            price: v.priceInt, total: lineTotal(v.priceInt, mm), allocs: allocs,
-            text: shown + (uom === 'yd' ? ' (' + len(mm) + ')' : '') + ' × ' + money(v.priceInt) + '/m' };
+        var tl = priceFor(v.tiers, mm), lp = tl ? tl.price : v.priceInt;
+        var baseText = shown + (uom === 'yd' ? ' (' + len(mm) + ')' : '');
+        return { variant_id: v.id, label: v.label, sku: v.sku, sell_mode: 'length', uom: uom, qty: qtyText, mm: mm, tiers: v.tiers, baseText: baseText,
+            price: lp, total: lineTotal(lp, mm), allocs: allocs, source: tl && tl.price < v.priceInt ? tl.source : '',
+            text: baseText + ' × ' + money(lp) + '/m' };
     }
     function updateItem() {
         var d = draftLine(), alloc = $('it-alloc');
@@ -277,10 +290,10 @@
             $('it-add').disabled = true;
             return;
         }
-        alloc.textContent = d.sell_mode === 'length'
+        alloc.textContent = (d.sell_mode === 'length'
             ? (d.allocs.length > 1 ? 'Diambil dari ' + d.allocs.length + ' roll: ' : 'Diambil dari ') +
               d.allocs.map(function (a) { return a.code + ' ' + len(a.mm); }).join(' + ')
-            : '';
+            : '') + (d.source ? (d.sell_mode === 'length' ? ' · ' : '') + 'Harga ' + money(d.price) + ' (' + d.source + ')' : '');
         $('it-line-total').textContent = money(d.total);
         $('it-add').disabled = false;
     }
@@ -295,6 +308,7 @@
         if (d.sell_mode === 'unit') state.usedUnit[d.variant_id] = (state.usedUnit[d.variant_id] || 0) + d.pcs;
         renderCart();
         renderItem();
+        voucherSoon();
         q.focus();
     }
 
@@ -303,16 +317,19 @@
         var subtotal = state.cart.reduce(function (s, l) { return s + l.total; }, 0);
         var discount = moneyInput($('discount'));
         var maxDiscount = Math.floor((subtotal * discountLimit + 50) / 100);
-        var total = Math.max(0, subtotal - discount);
+        var voucher = state.voucher ? Math.min(state.voucher.amount, Math.max(0, subtotal - discount)) : 0;
+        var total = Math.max(0, subtotal - discount - voucher);
         var dp = order ? order.dp : 0;
         var paid = dp, cash = 0;
         state.payments.forEach(function (p) { paid += p.amount; if (p.method === 'cash') cash += p.amount; });
-        return { subtotal: subtotal, discount: discount, maxDiscount: maxDiscount, total: total, paid: paid, cash: cash, dp: dp, change: paid - total };
+        var credit = 0;
+        state.payments.forEach(function (p) { if (p.method === 'tempo') credit += p.amount; });
+        return { subtotal: subtotal, discount: discount, voucher: voucher, maxDiscount: maxDiscount, total: total, paid: paid, cash: cash, dp: dp, credit: credit, change: paid - total };
     }
     function renderCart() {
         var cart = $('cart');
         cart.innerHTML = state.cart.map(function (l, i) {
-            return '<li><div><b>' + esc(l.label) + '</b><small>' + esc(l.text) + '</small>' +
+            return '<li><div><b>' + esc(l.label) + '</b><small>' + esc(l.text) + (l.source ? ' · ' + esc(l.source) : '') + '</small>' +
                 (l.allocs.length ? '<small class="mono">' + l.allocs.map(function (a) { return esc(a.code) + ' ' + len(a.mm); }).join(' + ') + '</small>' : '') +
                 (l.locked ? '<small class="tag teal">Pesanan ' + esc(order.no) + '</small>' : '') +
                 '</div><span class="cart-total">' + money(l.total) + '</span>' +
@@ -380,6 +397,16 @@
         $('sum-subtotal').textContent = money(t.subtotal);
         $('sum-discount').textContent = t.discount ? '− ' + money(t.discount) : money(0);
         $('sum-total').textContent = money(t.total);
+        $('sum-voucher-row').hidden = !state.voucher;
+        if (state.voucher) { $('sum-voucher-label').textContent = 'Voucher ' + state.voucher.code; $('sum-voucher').textContent = '− ' + money(t.voucher); }
+        // Tempo hanya untuk pelanggan terdaftar yang punya sisa limit kredit.
+        var creditBtn = document.querySelector('.pay-method[data-method="tempo"]');
+        var canCredit = !!(state.customer && state.customer.credit_available > 0);
+        if (creditBtn) creditBtn.hidden = !canCredit;
+        if (!canCredit && state.payments.some(function (p) { return p.method === 'tempo'; })) {
+            state.payments = state.payments.filter(function (p) { return p.method !== 'tempo'; });
+            keepInputs = false;
+        }
         if (!keepInputs) {
             $('pay-rows').innerHTML = (t.dp ? '<li class="pay-dp"><span>Uang muka</span><b>' + money(t.dp) + '</b><span></span></li>' : '') + state.payments.map(function (p) {
                 return '<li><span>' + esc(methods[p.method]) + '</span><input inputmode="numeric" data-method="' + p.method + '" value="' + p.amount + '" aria-label="Nominal ' + esc(methods[p.method]) + '">' +
@@ -410,6 +437,7 @@
         else if (!state.payments.length && t.paid < t.total) problem = ' ';
         else if (t.change < 0) problem = ' ';
         else if (t.change > t.cash) problem = 'Pembayaran non-tunai melebihi total belanja.';
+        else if (t.credit > 0 && state.customer && t.credit > state.customer.credit_available) problem = 'Tempo melebihi sisa limit kredit ' + money(state.customer.credit_available) + '.';
         $('pay-btn').disabled = problem !== '';
         showError(problem.trim());
     }
@@ -429,7 +457,9 @@
         api('/app/sales/pos/checkout', {
             idempotency_key: state.key,
             order_id: order ? order.id : 0,
-            customer_name: $('customer').value,
+            customer_name: state.customer ? state.customer.name : $('customer').value,
+            customer_id: state.customer ? state.customer.id : 0,
+            voucher_code: state.voucher ? state.voucher.code : '',
             discount: String(t.discount),
             lines: state.cart.filter(function (l) { return !l.locked; }).map(function (l) {
                 return {
@@ -471,6 +501,9 @@
         state.usedUnit = {};
         $('discount').value = '0';
         $('customer').value = '';
+        setCustomer(null, true);
+        state.voucher = null;
+        $('voucher').value = '';
         loadOrder();
         renderCart();
     }
@@ -496,6 +529,89 @@
         q.focus();
     });
 
+    // ------------------------------------------------------------ Pelanggan terdaftar
+    var custInput = $('customer'), custList = $('cust-results'), custTimer = null, custResults = [];
+    custInput.addEventListener('input', function () {
+        clearTimeout(custTimer);
+        var text = custInput.value.trim();
+        if (text.length < 2) { custList.hidden = true; return; }
+        custTimer = setTimeout(function () {
+            api('/app/sales/pos/customers?q=' + encodeURIComponent(text)).then(function (data) {
+                custResults = data.results || [];
+                custList.innerHTML = custResults.length ? custResults.map(function (c, i) {
+                    return '<button type="button" role="option" data-c="' + i + '"><b>' + esc(c.name) + '</b><small>' + esc([c.code, c.phone, c.group].filter(Boolean).join(' · ')) +
+                        (c.credit_limit ? ' · limit ' + money(c.credit_available) : '') + '</small></button>';
+                }).join('') : '<p class="muted">Tidak ditemukan. Nama tetap dicatat sebagai pelanggan umum.</p>';
+                custList.hidden = false;
+                custInput.setAttribute('aria-expanded', 'true');
+            });
+        }, 250);
+    });
+    custList.addEventListener('click', function (ev) {
+        var b = ev.target.closest('[data-c]');
+        if (b) setCustomer(custResults[+b.dataset.c]);
+    });
+    function setCustomer(c, silent) {
+        var oldGroup = state.customer ? state.customer.group_id : null;
+        state.customer = c;
+        custList.hidden = true;
+        custInput.setAttribute('aria-expanded', 'false');
+        custInput.hidden = !!c;
+        $('cust-chip').hidden = !c;
+        if (c) {
+            custInput.value = c.name;
+            $('cust-chip').innerHTML = '<span><b>' + esc(c.name) + '</b><small>' + esc([c.code, c.type, c.group].filter(Boolean).join(' · ')) +
+                (c.credit_limit ? ' · sisa limit tempo ' + money(c.credit_available) : '') + '</small></span>' +
+                '<button type="button" class="icon-btn sm" id="cust-clear" aria-label="Ganti pelanggan">×</button>';
+            $('cust-clear').addEventListener('click', function () { setCustomer(null); custInput.value = ''; custInput.focus(); });
+        }
+        if (!silent && (c ? c.group_id : null) !== oldGroup) repriceCart();
+        renderPay();
+    }
+    /** Kelompok pelanggan berubah: ambil ulang tingkatan harga setiap barang di keranjang. */
+    function repriceCart() {
+        var ids = [];
+        state.cart.forEach(function (l) { if (!l.locked && ids.indexOf(l.variant_id) < 0) ids.push(l.variant_id); });
+        Promise.all(ids.map(function (id) { return api('/app/sales/pos/variant/' + id + (qs() ? '?' + qs() : '')); })).then(function (res) {
+            var tiers = {};
+            res.forEach(function (d) { if (d.variant) tiers[d.variant.id] = { tiers: d.variant.tiers, base: toRupiah(d.variant.price) }; });
+            state.cart.forEach(function (l) {
+                if (l.locked || !tiers[l.variant_id]) return;
+                var info = tiers[l.variant_id], q = l.sell_mode === 'length' ? l.mm : l.pcs * 1000;
+                var tp = priceFor(info.tiers, q);
+                l.tiers = info.tiers;
+                l.price = tp ? tp.price : info.base;
+                l.source = tp && tp.price < info.base ? tp.source : '';
+                l.total = l.sell_mode === 'length' ? lineTotal(l.price, l.mm) : l.price * l.pcs;
+                l.text = l.baseText + ' × ' + money(l.price) + (l.sell_mode === 'length' ? '/m' : '');
+            });
+            if (state.variant) selectVariant(state.variant.id, state.rollId);
+            renderCart();
+            refreshVoucher();
+        });
+    }
+
+    // ------------------------------------------------------------ Voucher
+    function refreshVoucher(code) {
+        code = code || (state.voucher && state.voucher.code);
+        if (!code) return;
+        var t = totals();
+        api('/app/sales/pos/voucher?code=' + encodeURIComponent(code) + '&subtotal=' + Math.max(0, t.subtotal - t.discount)).then(function (data) {
+            if (data.error) { state.voucher = null; showError(data.error); renderPay(); return; }
+            state.voucher = { code: data.code, amount: data.amount };
+            renderPay();
+        });
+    }
+    $('voucher-apply').addEventListener('click', function () {
+        var code = $('voucher').value.trim().toUpperCase();
+        if (!code) { state.voucher = null; renderPay(); return; }
+        refreshVoucher(code);
+    });
+    $('voucher').addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); $('voucher-apply').click(); } });
+    var voucherTimer = null;
+    function voucherSoon() { clearTimeout(voucherTimer); if (state.voucher) voucherTimer = setTimeout(function () { refreshVoucher(); }, 300); }
+    $('discount').addEventListener('input', voucherSoon);
+
     // ------------------------------------------------------------ Pintasan keyboard
     document.addEventListener('keydown', function (ev) {
         if (ev.key === 'F2') { ev.preventDefault(); q.focus(); q.select(); }
@@ -504,6 +620,7 @@
     });
     document.addEventListener('click', function (ev) {
         if (!resultsEl.contains(ev.target) && ev.target !== q) resultsEl.hidden = true;
+        if (!custList.contains(ev.target) && ev.target !== custInput) custList.hidden = true;
     });
 
     loadOrder();

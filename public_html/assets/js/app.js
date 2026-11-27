@@ -75,6 +75,12 @@
     if (invalid) invalid.focus();
 
     // Konfirmasi sebelum aksi penting (nonaktifkan, kirim reset).
+    // Tombol submit dengan konfirmasi sendiri (beberapa aksi dalam satu form).
+    document.querySelectorAll('button[data-confirm]').forEach(function (btn) {
+        btn.addEventListener('click', function (ev) {
+            if (!window.confirm(btn.getAttribute('data-confirm'))) ev.preventDefault();
+        });
+    });
     document.querySelectorAll('form[data-confirm]').forEach(function (form) {
         form.addEventListener('submit', function (ev) {
             if (!window.confirm(form.getAttribute('data-confirm'))) {
@@ -82,6 +88,19 @@
                 ev.stopImmediatePropagation();
             }
         }, true);
+    });
+
+    // Tab laporan aktif digulir ke dalam layar (mobile).
+    var activeTab = document.querySelector('.report-tabs [aria-current]');
+    if (activeTab) activeTab.scrollIntoView({ block: 'nearest', inline: 'center' });
+
+    // Filter laporan: memilih preset periode mengisi tanggal; mengubah tanggal menghapus preset.
+    document.querySelectorAll('[data-range-select]').forEach(function (sel) {
+        var form = sel.form;
+        sel.addEventListener('change', function () { if (sel.value) form.submit(); });
+        form.querySelectorAll('[data-range-date]').forEach(function (d) {
+            d.addEventListener('change', function () { sel.value = ''; });
+        });
     });
 
     // Link "Buka gudang baru" memilih jenis lokasi yang sesuai di form.

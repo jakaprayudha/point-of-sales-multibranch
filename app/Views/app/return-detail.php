@@ -35,7 +35,7 @@
             <div><dt>Nilai barang</dt><dd>Rp <?= Num::format($ret['gross_amount']) ?></dd></div>
             <?php if (bccomp($ret['gross_amount'], $ret['refund_amount'], 2) !== 0): ?><div><dt>Porsi diskon</dt><dd>− Rp <?= Num::format(bcsub($ret['gross_amount'], $ret['refund_amount'], 2)) ?></dd></div><?php endif; ?>
             <div class="kv-strong"><dt>Dikembalikan</dt><dd>Rp <?= Num::format($ret['refund_amount']) ?></dd></div>
-            <div><dt>Melalui</dt><dd><?= e(Pos::PAYMENT_METHODS[$ret['refund_method']] ?? $ret['refund_method']) ?></dd></div>
+            <div><dt>Melalui</dt><dd><?= e(Pos::PAYMENT_LABELS[$ret['refund_method']] ?? $ret['refund_method']) ?></dd></div>
         </dl>
     </section>
 </div>

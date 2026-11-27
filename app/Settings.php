@@ -17,15 +17,29 @@ final class Settings
         'prefix_INV' => 'INV',
         'prefix_SO' => 'SO',
         'prefix_RTN' => 'RTN',
+        'prefix_PO' => 'PO',
+        'prefix_GRN' => 'GRN',
+        'prefix_TRF' => 'TRF',
         'default_uom' => 'm',
         'length_decimals' => '3',
         'return_days' => '7',
+        'po_approval_limit' => '10000000',
+        // Approval Settings (Fase 5). Kosong berarti tidak memerlukan persetujuan.
+        'void_approval_limit' => '',
+        'adjust_limit_m' => '',
+        'adjust_limit_pcs' => '',
     ];
+
+    /** Kunci yang diatur di Administration > Approval Settings, bukan di form System Settings. */
+    public const APPROVAL_KEYS = ['po_approval_limit', 'void_approval_limit', 'adjust_limit_m', 'adjust_limit_pcs'];
 
     public const DOC_TYPES = [
         'INV' => 'Penjualan (struk)',
         'SO' => 'Sales order',
         'RTN' => 'Retur penjualan',
+        'PO' => 'Purchase order',
+        'GRN' => 'Penerimaan barang (GRN)',
+        'TRF' => 'Transfer stok',
     ];
 
     public const LENGTH_DECIMALS = [
@@ -80,7 +94,11 @@ final class Settings
         $v = [];
         $errors = [];
         foreach (self::DEFAULTS as $key => $default) {
-            $v[$key] = trim((string) ($in[$key] ?? ''));
+            if (in_array($key, self::APPROVAL_KEYS, true)) {
+                continue;
+            }
+            // Field yang tidak dikirim (form versi lama) memakai default, bukan dianggap kosong.
+            $v[$key] = trim((string) ($in[$key] ?? $default));
         }
         $v['company_name'] = trim((string) ($in['company_name'] ?? ''));
         if ($v['company_name'] === '' || mb_strlen($v['company_name']) > 160) {
@@ -126,6 +144,45 @@ final class Settings
         return [$v, $errors];
     }
 
+    /**
+     * Validasi Approval Settings. Batas PO wajib diisi; batas void dan koreksi stok boleh kosong (tanpa persetujuan).
+     * @return array{0: array<string,string>, 1: array<string,string>}
+     */
+    public static function validateApprovals(array $in): array
+    {
+        $v = [];
+        $errors = [];
+        foreach (self::APPROVAL_KEYS as $key) {
+            $v[$key] = str_replace('.', '', trim((string) ($in[$key] ?? '')));
+        }
+        if (!preg_match('/^\d{1,13}$/D', $v['po_approval_limit'])) {
+            $errors['po_approval_limit'] = 'Isi nominal rupiah, misalnya 10000000.';
+        } else {
+            $v['po_approval_limit'] = (string) (int) $v['po_approval_limit'];
+        }
+        if ($v['void_approval_limit'] !== '' && !preg_match('/^\d{1,13}$/D', $v['void_approval_limit'])) {
+            $errors['void_approval_limit'] = 'Isi nominal rupiah (0 = semua void perlu persetujuan), atau kosongkan.';
+        } elseif ($v['void_approval_limit'] !== '') {
+            $v['void_approval_limit'] = (string) (int) $v['void_approval_limit'];
+        }
+        // Batas meter memakai koma desimal seperti input panjang lainnya; titik ribuan tidak dipakai di sini.
+        $v['adjust_limit_m'] = str_replace(',', '.', trim((string) ($in['adjust_limit_m'] ?? '')));
+        if ($v['adjust_limit_m'] !== '') {
+            $m = Num::parse($v['adjust_limit_m'], 3);
+            if ($m === null || bccomp($m, '100000', 3) > 0) {
+                $errors['adjust_limit_m'] = 'Isi panjang dalam meter, misalnya 5 atau 2,5, atau kosongkan.';
+            } else {
+                $v['adjust_limit_m'] = rtrim(rtrim($m, '0'), '.') ?: '0';
+            }
+        }
+        if ($v['adjust_limit_pcs'] !== '' && !preg_match('/^\d{1,7}$/D', $v['adjust_limit_pcs'])) {
+            $errors['adjust_limit_pcs'] = 'Isi jumlah pcs, atau kosongkan.';
+        } elseif ($v['adjust_limit_pcs'] !== '') {
+            $v['adjust_limit_pcs'] = (string) (int) $v['adjust_limit_pcs'];
+        }
+        return [$v, $errors];
+    }
+
     /** Simpan pengaturan dan nama perusahaan. Mengembalikan daftar key yang berubah (untuk audit log). */
     public static function save(int $companyId, array $values, int $userId): array
     {
@@ -139,14 +196,15 @@ final class Settings
         $pdo = db();
         $pdo->beginTransaction();
         try {
-            if ($values['company_name'] !== $oldName) {
+            if (isset($values['company_name']) && $values['company_name'] !== $oldName) {
                 $pdo->prepare('UPDATE companies SET name = ?, updated_at = ? WHERE id = ?')->execute([$values['company_name'], $now, $companyId]);
                 $changed[] = 'company_name';
             }
             $up = $pdo->prepare('INSERT INTO company_settings (company_id, setting_key, value, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
                 ON DUPLICATE KEY UPDATE value = VALUES(value), updated_by = VALUES(updated_by), updated_at = VALUES(updated_at)');
+            // Hanya kunci yang dikirim form ini; pengaturan lain (misalnya Approval Settings) tidak tersentuh.
             foreach (array_keys(self::DEFAULTS) as $key) {
-                if ($values[$key] !== $old[$key]) {
+                if (array_key_exists($key, $values) && $values[$key] !== $old[$key]) {
                     $up->execute([$companyId, $key, $values[$key], $userId, $now]);
                     $changed[] = $key;
                 }

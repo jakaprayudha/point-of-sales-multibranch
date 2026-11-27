@@ -40,6 +40,48 @@ final class Auth
             return null;
         }
 
+        $user = self::withAccess($user);
+        if ($user['scope'] === 'branch' && !$user['branches']) {
+            self::logout();
+            flash('error', 'Cabang Anda sedang nonaktif. Hubungi Admin HO.');
+            return null;
+        }
+
+        // Cabang aktif: pilihan di sesi bila masih diizinkan. Pengguna cabang selalu berada di salah satu cabangnya.
+        $current = (int) ($_SESSION['branch_id'] ?? 0);
+        if (!isset($user['branches'][$current])) {
+            $current = $user['scope'] === 'branch' ? (int) array_key_first($user['branches']) : 0;
+            $_SESSION['branch_id'] = $current ?: null;
+        }
+        $user['branch'] = $current ? $user['branches'][$current] : null;
+
+        $_SESSION['last_activity'] = time();
+        return self::$user = $user;
+    }
+
+    /**
+     * Profil pengguna tanpa sesi (untuk skrip CLI seperti generator data demo):
+     * peran, permission, batas diskon, cakupan, daftar lokasi, dan lokasi aktif.
+     */
+    public static function profile(int $userId, ?int $branchId = null): ?array
+    {
+        $stmt = db()->prepare('SELECT u.id, u.company_id, u.name, u.username, u.email, u.is_active, u.must_change_password,
+                u.session_version, c.name AS company_name, c.is_active AS company_active
+            FROM users u LEFT JOIN companies c ON c.id = u.company_id WHERE u.id = ?');
+        $stmt->execute([$userId]);
+        $user = $stmt->fetch();
+        if (!$user) {
+            return null;
+        }
+        $user = self::withAccess($user);
+        $user['branch'] = $branchId !== null && isset($user['branches'][$branchId]) ? $user['branches'][$branchId] : null;
+        return $user;
+    }
+
+    /** Tambahkan peran, permission, batas diskon, cakupan, dan lokasi yang boleh diakses. */
+    private static function withAccess(array $user): array
+    {
+        $id = (int) $user['id'];
         $stmt = db()->prepare('SELECT r.code, r.name, r.scope, r.discount_limit, rp.permission FROM user_roles ur
             JOIN roles r ON r.id = ur.role_id
             LEFT JOIN role_permissions rp ON rp.role_id = r.id
@@ -76,22 +118,7 @@ final class Auth
                 $user['branches'][(int) $b['id']] = $b;
             }
         }
-        if ($user['scope'] === 'branch' && !$user['branches']) {
-            self::logout();
-            flash('error', 'Cabang Anda sedang nonaktif. Hubungi Admin HO.');
-            return null;
-        }
-
-        // Cabang aktif: pilihan di sesi bila masih diizinkan. Pengguna cabang selalu berada di salah satu cabangnya.
-        $current = (int) ($_SESSION['branch_id'] ?? 0);
-        if (!isset($user['branches'][$current])) {
-            $current = $user['scope'] === 'branch' ? (int) array_key_first($user['branches']) : 0;
-            $_SESSION['branch_id'] = $current ?: null;
-        }
-        $user['branch'] = $current ? $user['branches'][$current] : null;
-
-        $_SESSION['last_activity'] = time();
-        return self::$user = $user;
+        return $user;
     }
 
     /** Pindah cabang aktif. 0 berarti semua cabang (hanya untuk cakupan perusahaan). */
@@ -355,6 +382,74 @@ final class Audit
         'company.role_updated' => 'Peran diubah',
         'company.role_deleted' => 'Peran dihapus',
         'company.settings_updated' => 'Pengaturan sistem diubah',
+        'inventory.adjustment' => 'Koreksi stok',
+        'inventory.roll_quarantine' => 'Roll dikarantina',
+        'inventory.roll_damaged' => 'Roll ditandai rusak',
+        'inventory.roll_release' => 'Roll dilepas',
+        'inventory.roll_adjust' => 'Panjang roll dikoreksi',
+        'inventory.roll_write_off' => 'Roll di-write-off',
+        'inventory.roll_bin' => 'Roll dipindah lokasi simpan',
+        'inventory.opname_created' => 'Opname dibuat',
+        'inventory.opname_submitted' => 'Opname diajukan',
+        'inventory.opname_posted' => 'Opname diposting',
+        'inventory.opname_cancelled' => 'Opname dibatalkan',
+        'warehouse.grn_posted' => 'Penerimaan barang (GRN)',
+        'transfers.created' => 'Transfer dibuat',
+        'transfers.approve' => 'Transfer disetujui',
+        'transfers.reject' => 'Transfer ditolak',
+        'transfers.pick' => 'Transfer di-picking',
+        'transfers.dispatch' => 'Transfer dikirim',
+        'transfers.receive' => 'Transfer diterima',
+        'transfers.close' => 'Selisih transfer disetujui',
+        'transfers.cancel' => 'Transfer dibatalkan',
+        'purchasing.supplier_created' => 'Supplier dibuat',
+        'purchasing.supplier_updated' => 'Supplier diubah',
+        'purchasing.pr_created' => 'PR dibuat',
+        'purchasing.pr_approved' => 'PR disetujui',
+        'purchasing.pr_rejected' => 'PR ditolak',
+        'purchasing.po_created' => 'PO dibuat',
+        'purchasing.po_approve' => 'PO disetujui',
+        'purchasing.po_cancel' => 'PO dibatalkan',
+        'customers.created' => 'Pelanggan dibuat',
+        'customers.updated' => 'Pelanggan diubah',
+        'customers.group_saved' => 'Kelompok pelanggan disimpan',
+        'finance.receivable_paid' => 'Pembayaran piutang diterima',
+        'finance.supplier_paid' => 'Hutang supplier dibayar',
+        'pricing.list_created' => 'Price list dibuat',
+        'pricing.list_updated' => 'Price list diubah',
+        'pricing.list_toggled' => 'Status price list diubah',
+        'pricing.voucher_created' => 'Voucher dibuat',
+        'products.created' => 'Produk dibuat',
+        'products.updated' => 'Produk diubah',
+        'products.price_changed' => 'Harga jual diubah',
+        'products.category_created' => 'Kategori dibuat',
+        'products.category_updated' => 'Kategori diubah',
+        'sales.void' => 'Transaksi di-void',
+        'sales.void_requested' => 'Void diajukan ke HO',
+        'sales.void_rejected' => 'Permintaan void ditolak',
+        'sales.return' => 'Retur penjualan',
+        'sales.order_created' => 'Sales order dibuat',
+        'sales.order_cancelled' => 'Sales order dibatalkan',
+        'company.approvals_updated' => 'Approval Settings diubah',
+        'company.targets_updated' => 'Target penjualan diubah',
+        'company.demo_transactions_seeded' => 'Transaksi demo dibuat',
+        'reports.exported' => 'Laporan diekspor',
+    ];
+
+    /** Kategori Audit Trail perusahaan (awalan action => label). */
+    public const COMPANY_CATEGORIES = [
+        'auth' => 'Login & akun',
+        'company' => 'Administrasi',
+        'sales' => 'Penjualan',
+        'products' => 'Produk & harga',
+        'inventory' => 'Inventory',
+        'warehouse' => 'Warehouse',
+        'transfers' => 'Transfer',
+        'purchasing' => 'Purchasing',
+        'customers' => 'Pelanggan',
+        'finance' => 'Keuangan',
+        'pricing' => 'Pricing',
+        'reports' => 'Laporan',
     ];
 
     public static function label(string $action): string

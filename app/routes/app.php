@@ -287,6 +287,16 @@ require __DIR__ . '/products.php';
 // POS, shift kasir, pesanan, retur, dan riwayat penjualan.
 require __DIR__ . '/pos.php';
 
+// Inventory, Warehouse, dan Transfers.
+require __DIR__ . '/stock.php';
+
+// Purchasing, Customers, piutang/hutang, dan Pricing.
+require __DIR__ . '/purchasing.php';
+
+// Reports, Approval Settings, dan Audit Trail.
+require __DIR__ . '/reports.php';
+require __DIR__ . '/controls.php';
+
 // /app/{grup}/{item}
 if (preg_match('#^/app/([a-z]+)/([a-z-]+)$#', $path, $m) && ($module = Modules::find($m[1], $m[2]))) {
     $user = $requireAuth();

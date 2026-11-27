@@ -120,9 +120,29 @@ function ip_hash(): string
     return hash_hmac('sha256', $_SERVER['REMOTE_ADDR'] ?? '', (string) config('app_key'));
 }
 
+/**
+ * Waktu aplikasi (Unix timestamp). Normalnya waktu server; generator data demo dapat
+ * memajukannya hari demi hari lewat clock_set() agar transaksi tercatat di tanggal lampau.
+ */
+function clock(): int
+{
+    return $GLOBALS['__clock'] ?? time();
+}
+
+/** Atur waktu aplikasi (null = kembali ke waktu server). Hanya untuk skrip CLI. */
+function clock_set(?int $timestamp): void
+{
+    $GLOBALS['__clock'] = $timestamp;
+}
+
 function now(): string
 {
-    return date('Y-m-d H:i:s');
+    return date('Y-m-d H:i:s', clock());
+}
+
+function today(): string
+{
+    return date('Y-m-d', clock());
 }
 
 function db(): PDO

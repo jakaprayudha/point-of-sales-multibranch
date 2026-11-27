@@ -81,7 +81,8 @@
                 <span><b><?= $k === 'good' ? 'Baik' : 'Rusak' ?></b><small><?= e($label) ?></small></span></label>
             <?php endforeach; ?>
         </fieldset>
-        <?= form_select('refund_method', 'Pengembalian dana melalui', Pos::PAYMENT_METHODS, (string) ($_POST['refund_method'] ?? 'cash')) ?>
+        <?php $hasCredit = (bool) db()->query('SELECT COUNT(*) FROM receivables WHERE sale_id = ' . (int) $sale['id'] . " AND status = 'open'")->fetchColumn(); ?>
+        <?= form_select('refund_method', 'Pengembalian dana melalui', Pos::PAYMENT_METHODS + ($hasCredit ? [Pos::CREDIT => 'Potong piutang pelanggan'] : []), (string) ($_POST['refund_method'] ?? ($hasCredit ? Pos::CREDIT : 'cash'))) ?>
         <button class="btn btn-primary btn-block" type="submit" <?= $blocker || !$shift ? 'disabled' : '' ?>><?= icon('check') ?> Simpan Retur</button>
     </section>
 </form>

@@ -42,7 +42,7 @@
      data-order='<?= $order ? e(json_encode(['id' => (int) $order['id'], 'no' => $order['order_no'], 'customer' => $order['customer_name'], 'dp' => (int) $order['dp_amount'], 'cart' => $order['cart']], JSON_UNESCAPED_UNICODE)) : '' ?>'
      data-csrf="<?= e(csrf_token()) ?>"
      data-discount-limit="<?= $discountLimit ?>"
-     data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS, JSON_UNESCAPED_UNICODE)) ?>'>
+     data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS + [Pos::CREDIT => 'Tempo'], JSON_UNESCAPED_UNICODE)) ?>'>
 
     <header class="pos-bar">
         <div class="pos-where"><span class="ico-tile sm store"><?= icon('store') ?></span>
@@ -113,13 +113,18 @@
             <p class="cart-empty muted" id="cart-empty">Belum ada barang.</p>
 
             <div class="cart-fields">
-                <label><span>Pelanggan</span><input id="customer" maxlength="120" placeholder="Walk-in customer"></label>
+                <label class="cust-field"><span>Pelanggan <small class="muted">· cari nama, kode, atau telepon</small></span>
+                    <input id="customer" maxlength="120" placeholder="Walk-in customer" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="cust-results">
+                    <span class="cust-results" id="cust-results" role="listbox" hidden></span></label>
+                <div class="cust-chip" id="cust-chip" hidden></div>
                 <label><span>Diskon (Rp)<?= $discountLimit < 100 ? " · maks $discountLimit%" : '' ?></span><input id="discount" inputmode="numeric" value="0" data-money></label>
+                <label><span>Voucher</span><span class="voucher-row"><input id="voucher" maxlength="30" placeholder="Kode voucher" autocomplete="off" class="upper"><button type="button" class="btn btn-ghost btn-sm" id="voucher-apply">Pakai</button></span></label>
             </div>
 
             <dl class="sum">
                 <div><dt>Subtotal</dt><dd id="sum-subtotal">Rp 0</dd></div>
                 <div><dt>Diskon</dt><dd id="sum-discount">Rp 0</dd></div>
+                <div id="sum-voucher-row" hidden><dt id="sum-voucher-label">Voucher</dt><dd id="sum-voucher">Rp 0</dd></div>
                 <div class="sum-total"><dt>Total</dt><dd id="sum-total">Rp 0</dd></div>
             </dl>
 

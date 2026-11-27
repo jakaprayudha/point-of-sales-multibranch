@@ -152,6 +152,63 @@ Aturan:
 
 Belum dibuat: approval untuk diskon di atas batas dan retur di luar kebijakan oleh peran cabang, store credit, serta penerimaan stok dan transfer dari gudang.
 
+## Fase 3: Inventory, Warehouse, dan Transfer
+| Alamat | Fungsi |
+|---|---|
+| `/app/inventory/overview` | Stok per varian: fisik, reserved, tersedia, dalam perjalanan, rusak; stok minimum/target per lokasi, saran isi ulang, stok tidak bergerak 60 hari, nilai stok (HPP rata-rata). |
+| `/app/inventory/ledger` | Semua pergerakan stok dengan referensi dokumen; kartu stok per varian atau per roll dengan saldo berjalan; koreksi stok pcs. |
+| `/app/inventory/rolls`, `/{id}` | Roll: panjang awal/sisa/terjual, batch, supplier, lokasi simpan, riwayat; karantina, rusak, koreksi panjang, write-off. |
+| `/app/inventory/opname` | Opname full / per kategori / barang terpilih, blind count opsional, alasan selisih wajib, posting oleh kantor pusat. |
+| `/app/inventory/reservations` | Reservasi pesanan pelanggan dan roll yang dipilih untuk transfer. |
+| `/app/warehouse/receiving` | GRN dari PO (parsial, toleransi kain 5%) atau tanpa PO; panjang aktual per roll; roll rusak dicatat terpisah; cetak GRN. |
+| `/app/warehouse/putaway` | Scan roll → lokasi simpan (rak/bin) dengan histori. |
+| `/app/warehouse/picking`, `/dispatch` | Antrian transfer yang perlu di-picking dan dikirim. |
+| `/app/transfers/requests`, `/in-transit`, `/receiving` | Transfer antar-lokasi: disetujui lokasi asal → picking roll FIFO → kirim (in-transit) → terima (selisih wajib beralasan, disetujui kantor pusat). Packing list dan surat jalan. |
+
+Aturan stok:
+- Kain dikirim per roll utuh sehingga ID roll tetap terlacak. Roll yang dipilih berstatus "reserved" dan tidak bisa dijual; saat dikirim stok keluar dari ledger asal dan masuk ke ledger tujuan saat diterima.
+- Untuk setiap roll (kecuali yang sedang dalam perjalanan), jumlah ledger = sisa roll. Untuk barang satuan, jumlah ledger per lokasi = saldo stok.
+- Status roll: tersedia, terjual sebagian, dipilih untuk transfer, dalam perjalanan, rusak, karantina, habis, hilang.
+
+## Fase 4: Purchasing, Pelanggan, dan Harga
+| Alamat | Fungsi |
+|---|---|
+| `/app/purchasing/suppliers` | Supplier: kontak, termin, rekening, produk yang disuplai, hutang dan pembayaran. |
+| `/app/purchasing/requests` | Purchase Request dari cabang/gudang, disetujui kantor pusat, lalu dibuatkan PO. |
+| `/app/purchasing/orders` | PO dengan harga beli, diskon, PPN, termin. PO di atas batas nilai (Approval Settings, default Rp 10 juta) menunggu persetujuan kantor pusat. Cetak PO. |
+| `/app/customers/list`, `/groups` | Pelanggan (retail/grosir/reseller), kelompok harga dengan diskon otomatis, limit kredit dan termin (diatur kantor pusat), riwayat pembelian. |
+| `/app/finance/receivables`, `/payables` | Piutang dengan umur 0/30/60/>60 hari dan hutang supplier; pembayaran dialokasikan ke tagihan terlama. |
+| `/app/admin/pricing` | Price list per cabang, kelompok pelanggan, periode, dan minimum qty (harga khusus varian atau diskon % kategori); voucher dengan minimum belanja, maksimum potongan, dan kuota; histori perubahan harga. |
+
+Di POS:
+- Cari pelanggan terdaftar; harga mengikuti pricing engine (harga terendah dari harga dasar, diskon kelompok, dan price list yang berlaku) dan dihitung ulang oleh server.
+- Voucher memotong total setelah diskon kasir. Void mengembalikan kuota voucher.
+- Metode **Tempo** muncul untuk pelanggan dengan limit kredit dan membuat piutang. Retur penjualan tempo bisa memotong piutang.
+- Harga pokok rata-rata (moving average) dihitung dari GRN dan disimpan pada setiap baris penjualan untuk estimasi margin.
+
+## Fase 5: HO Analytics & Controls
+| Alamat | Fungsi |
+|---|---|
+| `/app/dashboard` | Dashboard HO: penjualan hari ini (dibanding kemarin sampai jam yang sama), MTD, YTD, gross profit dan margin, nilai stok, stok menipis dan dead stock, kas di laci, tren 30 hari, cabang terhadap target, kategori, dan daftar yang perlu tindakan. Filter wilayah. |
+| `/app/overview/cabang` | Dashboard cabang: penjualan dan transaksi hari ini, capaian target bulan berjalan dengan laju harian, kasir aktif dan status closing, transfer, produk terlaris. Dashboard gudang: stok, GRN, PO menunggu barang, transfer yang harus diproses. |
+| `/app/reports/sales` | Ringkasan harian, per cabang, kasir, produk, kategori, metode bayar, detail struk, retur, shift kasir, pelanggan. |
+| `/app/reports/inventory` | Stock on hand per lokasi, valuasi, roll & batch, umur stok, slow moving dan dead stock, selisih opname, transfer, pembelian, kinerja supplier (tepat waktu, fill rate, rusak saat terima). |
+| `/app/reports/margin` | Gross margin per kategori, produk, cabang, dan hari, dengan cakupan HPP. |
+| `/app/reports/branches` | Branch Performance: penjualan, margin, target, pertumbuhan dibanding periode sebelumnya, subtotal per wilayah. Kantor pusat mengatur target bulanan di sini. |
+| `/app/admin/approvals` | Kotak persetujuan (void, PO, PR, opname, selisih transfer) dan batas: nilai PO, nilai void cabang, koreksi roll (meter) dan pcs, batas diskon per peran. |
+| `/app/admin/audit` | Audit Trail perusahaan dengan filter kategori, pengguna, periode, dan pencarian; ekspor CSV. |
+
+Semua laporan punya filter periode (preset atau tanggal), lokasi, wilayah, dan kategori/kasir, serta ekspor **XLSX** (angka tetap angka), **CSV**, dan **PDF** (halaman cetak A4 landscape; pilih "Simpan sebagai PDF"). Setiap ekspor tercatat di Audit Trail. Pengguna cabang hanya melihat lokasinya.
+
+Konvensi angka: penjualan bersih = setelah diskon kasir dan voucher (dibagi proporsional per baris), void tidak dihitung, retur mengurangi penjualan. HPP retur kembali hanya bila barang masuk stok lagi.
+
+### Data transaksi demo
+Untuk mencoba laporan dan dashboard, isi transaksi N hari terakhir ke satu perusahaan:
+```bash
+php database/seed-transactions.php --company=KODE_PERUSAHAAN --days=90
+```
+Generator memakai fungsi aplikasi yang sama (checkout POS, void, retur, PO dan GRN, transfer gudang ke cabang, opname, pembayaran piutang dan hutang) dengan jam aplikasi dimajukan hari demi hari, sehingga stok, ledger, HPP, dan nomor dokumen konsisten. Kasir, supervisor cabang, dan admin gudang demo dibuat bila belum ada; username dan password awalnya dicetak di akhir. Perusahaan perlu minimal satu cabang, satu gudang, dan satu Admin HO aktif. **Jangan jalankan di perusahaan berisi data sungguhan**: transaksi demo tidak bisa dipisahkan lagi. Backup dulu (`mysqldump`).
+
 ## Pengujian dengan database terpisah
 Jangan menguji di database yang sedang dipakai. Buat `config/config.test.php` (salinan `config.php` dengan `dbname=joinner_pos_test`, `base_url` `http://localhost:8099`, dan `upload_dir` ke folder terpisah), lalu:
 ```bash

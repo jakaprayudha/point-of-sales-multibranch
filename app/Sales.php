@@ -40,6 +40,45 @@ final class Sales
         return null;
     }
 
+    /**
+     * Approval Settings: void oleh pengguna lokasi untuk transaksi di atas batas (Rp) harus disetujui kantor pusat.
+     * Batas kosong = tidak perlu persetujuan; 0 = semua void perlu persetujuan.
+     */
+    public static function voidNeedsApproval(array $user, array $sale): bool
+    {
+        if ($user['scope'] === 'company') {
+            return false;
+        }
+        $limit = Settings::get((int) $user['company_id'], 'void_approval_limit');
+        return $limit !== '' && bccomp($sale['total'], $limit, 2) > 0;
+    }
+
+    /** Ajukan void ke kantor pusat. Stok belum berubah sampai disetujui. */
+    public static function requestVoid(array $user, array $sale, string $reason): void
+    {
+        $reason = trim($reason);
+        if (mb_strlen($reason) < 5) {
+            throw new PosError('Tulis alasan void (minimal 5 karakter).');
+        }
+        if ($blocker = self::voidBlocker($sale)) {
+            throw new PosError($blocker);
+        }
+        if (!empty($sale['void_requested_at'])) {
+            throw new PosError('Permintaan void untuk transaksi ini sudah diajukan dan menunggu persetujuan.');
+        }
+        db()->prepare("UPDATE sales SET void_requested_by = ?, void_requested_at = ?, void_request_reason = ? WHERE id = ? AND status = 'completed' AND void_requested_at IS NULL")
+            ->execute([$user['id'], now(), mb_substr($reason, 0, 255), $sale['id']]);
+    }
+
+    /** Tolak permintaan void: transaksi tetap berlaku. */
+    public static function rejectVoid(array $sale): void
+    {
+        if (empty($sale['void_requested_at']) || $sale['status'] !== 'completed') {
+            throw new PosError('Tidak ada permintaan void yang menunggu.');
+        }
+        db()->prepare('UPDATE sales SET void_requested_by = NULL, void_requested_at = NULL, void_request_reason = NULL WHERE id = ?')->execute([$sale['id']]);
+    }
+
     /** Batalkan penjualan: stok dikembalikan ke roll/lokasi asal dan dicatat di ledger. */
     public static function void(array $user, int $saleId, string $reason): array
     {
@@ -62,6 +101,18 @@ final class Sales
             $sale['returns'] = (int) $stmt->fetchColumn() > 0 ? [1] : [];
             if ($blocker = self::voidBlocker($sale)) {
                 throw new PosError($blocker);
+            }
+            // Piutang tempo ikut dibatalkan, kecuali sudah ada pembayaran (gunakan retur).
+            $stmt = $pdo->prepare("SELECT id, paid_amount FROM receivables WHERE sale_id = ? AND status <> 'void' FOR UPDATE");
+            $stmt->execute([$saleId]);
+            foreach ($stmt->fetchAll() as $rcv) {
+                if (bccomp($rcv['paid_amount'], '0', 2) > 0) {
+                    throw new PosError('Piutang transaksi ini sudah dibayar sebagian. Gunakan retur untuk koreksi.');
+                }
+                $pdo->prepare("UPDATE receivables SET status = 'void' WHERE id = ?")->execute([$rcv['id']]);
+            }
+            if (!empty($sale['voucher_code'])) {
+                $pdo->prepare('UPDATE vouchers SET used_count = GREATEST(used_count - 1, 0) WHERE company_id = ? AND code = ?')->execute([$sale['company_id'], $sale['voucher_code']]);
             }
             self::returnStock($sale, $saleId, null, 'sales_void', 'sale_void', (int) $user['id']);
             $pdo->prepare("UPDATE sales SET status = 'void', voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?")
@@ -147,7 +198,7 @@ final class Sales
         if ($sale['status'] !== 'completed') {
             return 'Transaksi sudah dibatalkan (void).';
         }
-        $days = (time() - strtotime($sale['created_at'])) / 86400;
+        $days = (clock() - strtotime($sale['created_at'])) / 86400;
         $limit = Settings::int((int) $user['company_id'], 'return_days');
         if ($days > $limit && $user['scope'] !== 'company') {
             return "Batas retur $limit hari sudah lewat. Retur di luar kebijakan hanya dapat diproses kantor pusat.";
@@ -167,7 +218,7 @@ final class Sales
         if (!isset(self::CONDITIONS[$condition])) {
             throw new PosError('Pilih kondisi barang.');
         }
-        if (!isset(Pos::PAYMENT_METHODS[$method])) {
+        if (!isset(Pos::PAYMENT_METHODS[$method]) && $method !== Pos::CREDIT) {
             throw new PosError('Pilih metode pengembalian dana.');
         }
         $pdo = db();
@@ -221,6 +272,19 @@ final class Sales
             $maxRefund = bcsub($sale['total'], $alreadyRefunded, 2);
             if (bccomp($refund, $maxRefund, 2) > 0) {
                 $refund = $maxRefund;
+            }
+            // Penjualan tempo: retur memotong piutang yang belum dibayar.
+            if ($method === Pos::CREDIT) {
+                $stmt = $pdo->prepare("SELECT * FROM receivables WHERE sale_id = ? AND status = 'open' FOR UPDATE");
+                $stmt->execute([$saleId]);
+                $rcv = $stmt->fetch();
+                $open = $rcv ? bcsub($rcv['amount'], $rcv['paid_amount'], 2) : '0';
+                if (!$rcv || bccomp($refund, $open, 2) > 0) {
+                    throw new PosError('Sisa piutang transaksi ini Rp ' . Num::format($open) . '. Kembalikan selisihnya dengan metode lain.');
+                }
+                $newAmount = bcsub($rcv['amount'], $refund, 2);
+                $pdo->prepare('UPDATE receivables SET amount = ?, status = ? WHERE id = ?')
+                    ->execute([$newAmount, bccomp($rcv['paid_amount'], $newAmount, 2) >= 0 ? 'paid' : 'open', $rcv['id']]);
             }
 
             $now = now();

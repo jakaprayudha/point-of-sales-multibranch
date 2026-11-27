@@ -269,7 +269,7 @@ if ($path === '/app/platform/audit') {
         'to' => (string) ($_GET['to'] ?? ''),
         'q' => mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 80),
     ];
-    $page = max(1, (int) ($_GET['page'] ?? 1));
+    $pageNo = max(1, (int) ($_GET['page'] ?? 1));
     $perPage = 50;
 
     // Hanya kategori administratif. Aktivitas bisnis (penjualan, stok, dll.) tidak ditampilkan ke vendor.
@@ -323,7 +323,7 @@ if ($path === '/app/platform/audit') {
     $stmt->execute($params);
     $logs = $stmt->fetchAll();
 
-    $appPage('platform-audit', 'Audit Log', compact('user', 'module', 'companies', 'logs', 'filter', 'page', 'pages', 'total'));
+    $appPage('platform-audit', 'Audit Log', compact('user', 'module', 'companies', 'logs', 'filter', 'pageNo', 'pages', 'total'));
 }
 
 $appPage('not-found', 'Halaman Tidak Ditemukan', ['user' => $user, 'module' => null], 404);

@@ -35,7 +35,7 @@ $total = array_reduce($returns, fn ($c, $r) => bcadd($c, $r['refund_amount'], 2)
                 <?= $user['branch'] ? '' : '<td>' . e($r['branch_name']) . '</td>' ?>
                 <td><?= e(Sales::RETURN_REASONS[$r['reason']] ?? $r['reason']) ?></td>
                 <td><span class="badge <?= $r['item_condition'] === 'good' ? 'ok' : 'warn' ?>"><?= $r['item_condition'] === 'good' ? 'Masuk stok' : 'Rusak' ?></span></td>
-                <td><?= e(Pos::PAYMENT_METHODS[$r['refund_method']] ?? $r['refund_method']) ?></td>
+                <td><?= e(Pos::PAYMENT_LABELS[$r['refund_method']] ?? $r['refund_method']) ?></td>
                 <td class="num"><b>Rp <?= Num::format($r['refund_amount']) ?></b></td>
             </tr>
             <?php endforeach; ?>

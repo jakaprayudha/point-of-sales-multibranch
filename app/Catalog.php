@@ -38,6 +38,23 @@ final class Catalog
     }
 
     /** Pilihan dropdown: id => "Induk › Anak". */
+    /** Varian berdasarkan ID (untuk menampilkan ulang baris form setelah error). @return array<int,array> */
+    public static function variantsById(int $companyId, array $ids): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids))));
+        if (!$ids) {
+            return [];
+        }
+        $stmt = db()->prepare('SELECT v.id, v.sku, v.color_name, v.color_hex, v.pattern, v.price, v.cost_price, v.last_cost, p.name AS product_name, p.sell_mode
+            FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.company_id = ? AND v.id IN (' . implode(',', array_fill(0, count($ids), '?')) . ')');
+        $stmt->execute(array_merge([$companyId], $ids));
+        $out = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $out[(int) $r['id']] = $r;
+        }
+        return $out;
+    }
+
     public static function categoryOptions(int $companyId, bool $activeOnly = true): array
     {
         $opts = [];

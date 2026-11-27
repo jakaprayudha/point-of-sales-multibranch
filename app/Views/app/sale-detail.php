@@ -11,7 +11,7 @@ $hasReturnable = array_filter($sale['lines'], fn ($l) => bccomp($l['base_qty'], 
     <div>
         <p class="eyebrow"><a href="/app/sales/history">← Riwayat Penjualan</a></p>
         <h1 class="mono-title"><?= e($sale['sale_no']) ?></h1>
-        <p class="muted"><?= e(format_datetime($sale['created_at'])) ?> · <?= e($sale['branch_name']) ?> · Kasir <?= e($sale['cashier_name']) ?> · <?= e($sale['customer_name'] ?: 'Walk-in customer') ?>
+        <p class="muted"><?= e(format_datetime($sale['created_at'])) ?> · <?= e($sale['branch_name']) ?> · Kasir <?= e($sale['cashier_name']) ?> · <?= !empty($sale['customer_id']) ? '<a href="/app/customers/list/' . (int) $sale['customer_id'] . '">' . e($sale['customer_name']) . '</a>' : e($sale['customer_name'] ?: 'Walk-in customer') ?>
             <?php if ($sale['order_no']): ?> · Pesanan <a href="/app/sales/orders/<?= (int) $sale['order_id'] ?>" class="mono"><?= e($sale['order_no']) ?></a><?php endif; ?></p>
     </div>
     <div class="title-actions">
@@ -69,6 +69,7 @@ $hasReturnable = array_filter($sale['lines'], fn ($l) => bccomp($l['base_qty'], 
             <dl class="kv">
                 <div><dt>Subtotal</dt><dd>Rp <?= Num::format($sale['subtotal']) ?></dd></div>
                 <div><dt>Diskon</dt><dd><?= (float) $sale['discount_total'] ? '− Rp ' . Num::format($sale['discount_total']) : 'Rp 0' ?></dd></div>
+                <?php if ((float) ($sale['voucher_amount'] ?? 0)): ?><div><dt>Voucher <span class="mono"><?= e($sale['voucher_code']) ?></span></dt><dd>− Rp <?= Num::format($sale['voucher_amount']) ?></dd></div><?php endif; ?>
                 <div class="kv-strong"><dt>Total</dt><dd>Rp <?= Num::format($sale['total']) ?></dd></div>
                 <?php foreach ($sale['payments'] as $p): ?>
                 <div><dt><?= e(Pos::PAYMENT_LABELS[$p['method']] ?? $p['method']) ?><?= $p['reference'] ? ' <small class="mono">' . e($p['reference']) . '</small>' : '' ?></dt><dd>Rp <?= Num::format($p['amount']) ?></dd></div>
@@ -80,7 +81,17 @@ $hasReturnable = array_filter($sale['lines'], fn ($l) => bccomp($l['base_qty'], 
         <?php if (!$isVoid && Auth::can('sales.history.manage')): ?>
         <section class="panel">
             <div class="panel-head"><h2>Void transaksi</h2></div>
-            <?php if ($voidBlocker): ?>
+            <?php if ($sale['void_requested_at']): ?>
+            <div class="notice info"><?= icon('clock') ?><span><b>Menunggu persetujuan kantor pusat.</b> Diajukan <?= e(format_datetime($sale['void_requested_at'])) ?> · Alasan: <?= e($sale['void_request_reason']) ?></span></div>
+            <?php if ($user['scope'] === 'company'): ?>
+            <?php if ($voidBlocker): ?><p class="muted small"><?= e($voidBlocker) ?></p><?php endif; ?>
+            <form method="post" action="/app/sales/history/<?= (int) $sale['id'] ?>" class="btn-row">
+                <?= csrf_field() ?>
+                <button class="btn btn-ghost danger" name="action" value="void_approve" type="submit" data-confirm="Setujui void <?= e($sale['sale_no']) ?>? Stok dikembalikan dan transaksi dibatalkan."<?= $voidBlocker ? ' disabled' : '' ?>><?= icon('check') ?> Setujui void</button>
+                <button class="btn btn-ghost" name="action" value="void_reject" type="submit"><?= icon('alert') ?> Tolak</button>
+            </form>
+            <?php endif; ?>
+            <?php elseif ($voidBlocker): ?>
             <p class="muted"><?= e($voidBlocker) ?></p>
             <?php elseif (!$inBranch): ?>
             <p class="muted">Masuk ke cabang transaksi ini untuk membatalkannya.</p>
@@ -89,7 +100,9 @@ $hasReturnable = array_filter($sale['lines'], fn ($l) => bccomp($l['base_qty'], 
             <form method="post" action="/app/sales/history/<?= (int) $sale['id'] ?>" novalidate data-validate data-confirm="Batalkan transaksi <?= e($sale['sale_no']) ?>? Tindakan ini tidak dapat diurungkan.">
                 <?= csrf_field() ?><input type="hidden" name="action" value="void">
                 <?= form_field('reason', 'Alasan void', 'text', '', null, ['required' => true, 'minlength' => 5, 'maxlength' => 255, 'placeholder' => 'Contoh: salah pilih warna']) ?>
-                <button class="btn btn-ghost btn-block danger" type="submit"><?= icon('alert') ?> Void Transaksi</button>
+                <?php $needsOk = Sales::voidNeedsApproval($user, $sale); ?>
+                <?php if ($needsOk): ?><p class="note-box"><?= icon('shield') ?><span>Nilai transaksi di atas batas void cabang. Permintaan akan diajukan ke kantor pusat.</span></p><?php endif; ?>
+                <button class="btn btn-ghost btn-block danger" type="submit"><?= icon('alert') ?> <?= $needsOk ? 'Ajukan Void' : 'Void Transaksi' ?></button>
             </form>
             <?php endif; ?>
         </section>
