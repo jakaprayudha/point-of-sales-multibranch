@@ -284,10 +284,30 @@ function chart_columns(array $points, array $opt = []): string
         $nameDay = $t ? $hari[(int) date('w', $t)] . ', ' . format_date((string) $label) : (string) $label;
         $pct = max(0, (float) $v) / $nice * 100;
         $show = $i % $every === 0;
-        $h .= '<div class="vc-col" tabindex="0" data-tip="' . e($nameDay . ' · ' . rp($v)) . '">'
+        $isFc = isset($opt['forecastFrom']) && (string) $label >= $opt['forecastFrom'];
+        $h .= '<div class="vc-col' . ($isFc ? ' fc' : '') . '" tabindex="0" data-tip="' . e($nameDay . ' · ' . ($isFc ? 'proyeksi ' : '') . rp($v)) . '">'
             . '<i style="height:' . number_format($pct, 2, '.', '') . '%"></i>'
             . ($show ? '<small>' . e($t ? date('j/n', $t) : (string) $label) . '</small>' : '') . '</div>';
         $i++;
     }
-    return $h . '</div></div>';
+    $h .= '</div></div>';
+    if (isset($opt['forecastFrom'])) {
+        $h .= '<p class="chart-legend"><span class="lg-bar"></span> Aktual <span class="lg-bar fc"></span> Proyeksi</p>';
+    }
+    return $h;
+}
+
+/** Sparkline SVG kecil (satu seri), untuk tren 28 hari per baris tabel. */
+function sparkline(array $values, int $w = 84, int $h = 22): string
+{
+    $n = count($values);
+    $max = $n ? max($values) : 0;
+    if ($n < 2 || $max <= 0) {
+        return '<span class="muted small">—</span>';
+    }
+    $pts = [];
+    foreach (array_values($values) as $i => $v) {
+        $pts[] = round($i / ($n - 1) * ($w - 2) + 1, 1) . ',' . round($h - 2 - ((float) $v / $max) * ($h - 4), 1);
+    }
+    return '<svg class="spark" width="' . $w . '" height="' . $h . '" viewBox="0 0 ' . $w . ' ' . $h . '" aria-hidden="true"><polyline points="' . implode(' ', $pts) . '"/></svg>';
 }

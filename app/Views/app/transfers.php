@@ -21,6 +21,7 @@ $isRequests = $module['slug'] === 'requests';
         <p class="muted"><?= e($intro) ?></p>
     </div>
     <?php if ($isRequests && $canManage): ?><div class="title-actions"><a class="btn btn-primary" href="/app/transfers/requests/new"><?= icon('plus') ?> Permintaan Transfer</a></div><?php endif; ?>
+    <?php if ($mode === 'picking' && $user['branch'] && Company::kind($user['branch']['type']) === 'warehouse'): ?><div class="title-actions"><a class="btn btn-primary" href="/app/warehouse/wave"><?= icon('clipboard') ?> Wave Picking</a></div><?php endif; ?>
 </div>
 <?php if ($isRequests): ?>
 <nav class="tabs" aria-label="Arah transfer">

@@ -469,6 +469,7 @@ final class Stock
                     if ($bin === (string) $roll['bin_location']) {
                         throw new PosError("Roll {$roll['roll_code']} sudah berada di $bin.");
                     }
+                    Warehouse::checkBin((int) $roll['branch_id'], $bin);
                     $pdo->prepare('UPDATE rolls SET bin_location = ?, updated_at = ? WHERE id = ?')->execute([$bin, now(), $rollId]);
                     self::rollEvent($rollId, 'putaway', $roll['bin_location'] ?: 'Area penerimaan', $bin, $reason ?: null, $uid);
                     $msg = "Roll {$roll['roll_code']} dipindahkan ke $bin.";

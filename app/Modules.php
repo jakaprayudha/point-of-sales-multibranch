@@ -14,6 +14,7 @@ final class Modules
         3 => 'Inventory & Warehouse',
         4 => 'Purchasing & Pricing',
         5 => 'HO Analytics & Controls',
+        6 => 'Enterprise Expansion',
     ];
 
     /**
@@ -62,6 +63,7 @@ final class Modules
                 'pos' => ['POS', 'scan', 2, 'Layar kasir untuk penjualan kain dan produk lain.', ['Scan barcode produk atau roll', 'Input panjang kain dengan desimal', 'Pilih roll sumber, termasuk dari beberapa roll', 'Diskon sesuai hak akses', 'Pembayaran, split payment, dan struk'], true],
                 'orders' => ['Sales Orders', 'clipboard', 2, 'Pesanan pelanggan sebelum barang diserahkan.', ['Reservasi stok per roll', 'Uang muka', 'Selesaikan di POS'], true],
                 'history' => ['Sales History', 'receipt', 2, 'Riwayat transaksi penjualan.', ['Pencarian transaksi', 'Cetak ulang struk dengan audit log', 'Void dengan alasan dan persetujuan'], true],
+                'sync' => ['Offline Sync', 'clock', 6, 'Sinkronisasi transaksi POS offline dan antrean rekonsiliasi.', ['POS tetap berjalan saat internet putus', 'Transaksi tersimpan terenkripsi di perangkat', 'Konflik stok masuk antrean rekonsiliasi'], true],
                 'returns' => ['Returns', 'swap', 2, 'Retur penjualan penuh atau sebagian.', ['Merujuk transaksi asal', 'Kondisi baik kembali ke roll asal', 'Barang rusak tidak masuk stok', 'Refund proporsional termasuk diskon'], true],
             ]],
             'products' => ['Products', [
@@ -75,12 +77,15 @@ final class Modules
                 'ledger' => ['Stock Ledger', 'files', 3, 'Catatan setiap pergerakan stok.', ['Setiap perubahan stok memiliki referensi transaksi', 'Koreksi melalui reversal, bukan penghapusan', 'Kartu stok per SKU dan roll'], true],
                 'rolls' => ['Roll Management', 'roll', 3, 'Pelacakan stok per roll.', ['Panjang awal, tersedia, dan terjual', 'Batch atau lot', 'Status dan lokasi roll'], true],
                 'opname' => ['Stock Opname', 'check', 3, 'Penghitungan stok fisik.', ['Full, cycle, atau partial count', 'Scan barcode SKU dan roll', 'Alasan selisih dan persetujuan', 'Posting penyesuaian'], true],
+                'forecast' => ['Demand Forecast', 'trend', 6, 'Proyeksi kebutuhan stok per cabang dan saran isi ulang.', ['Rata-rata tertimbang, tren, dan pola harian', 'Safety stock dan titik pesan ulang', 'Buat transfer atau PO dari saran'], true],
                 'reservations' => ['Stock Reservation', 'clock', 3, 'Reservasi stok untuk pesanan dan transfer.', ['Masa berlaku reservasi', 'Pelepasan otomatis atau manual'], true],
             ]],
             'warehouse' => ['Warehouse', [
                 'receiving' => ['Receiving', 'package', 3, 'Penerimaan barang masuk gudang.', ['Penerimaan dari PO atau tanpa PO sesuai izin', 'Jumlah roll dan panjang aktual', 'Goods Receipt Note (GRN)'], true],
                 'putaway' => ['Putaway', 'warehouse', 3, 'Penempatan barang ke lokasi simpan.', ['Scan lokasi dan roll', 'Histori perpindahan lokasi'], true],
                 'picking' => ['Picking & Packing', 'clipboard', 3, 'Pengambilan barang untuk pesanan dan transfer.', ['Picking list', 'Pemilihan roll FIFO atau aturan perusahaan', 'Packing list'], true],
+                'bins' => ['Bin Locations', 'grid', 6, 'Master lokasi rak per gudang.', ['Zona dan kapasitas roll', 'Okupansi per rak', 'Putaway hanya ke rak terdaftar'], true],
+                'cycle' => ['Cycle Count', 'check', 6, 'Jadwal hitung siklus berdasarkan kelas ABC.', ['Kelas A/B/C dari nilai penjualan', 'Jatuh tempo hitung per barang', 'Buat opname siklus sekali klik'], true],
                 'dispatch' => ['Dispatch', 'truck', 3, 'Pengeluaran barang dari gudang.', ['Scan sebelum barang keluar', 'Dokumen pengiriman', 'Petugas dan waktu dispatch'], true],
             ]],
             'purchasing' => ['Purchasing', [
@@ -101,6 +106,7 @@ final class Modules
                 'cash' => ['Cash Management', 'cash', 2, 'Shift kasir dan kas.', ['Buka dan tutup shift', 'Kas masuk dan keluar', 'Rekonsiliasi dan selisih kas'], true],
                 'receivables' => ['Receivables', 'trend', 4, 'Ringkasan piutang pelanggan.', ['Piutang per pelanggan', 'Penerimaan pembayaran'], true],
                 'payables' => ['Payables', 'receipt', 4, 'Ringkasan hutang supplier.', ['Hutang per supplier', 'Jatuh tempo'], true],
+                'journal' => ['Accounting Export', 'files', 6, 'Jurnal otomatis untuk software akuntansi.', ['Penjualan, HPP, pembelian, kas, piutang, hutang, persediaan', 'Pemetaan kode akun', 'Ekspor XLSX/CSV untuk Accurate, Jurnal.id, Zahir'], true],
             ]],
             'reports' => ['Reports', [
                 'sales' => ['Sales Reports', 'chart', 5, 'Laporan penjualan.', ['Detail dan ringkasan penjualan', 'Per cabang, kasir, produk, kategori, dan metode bayar', 'Retur, shift kasir, dan pelanggan', 'Ekspor XLSX, CSV, dan PDF'], true],
@@ -114,6 +120,7 @@ final class Modules
                 'pricing' => ['Pricing & Promotions', 'percent', 4, 'Harga dan promosi.', ['Price list per cabang, pelanggan, atau periode', 'Diskon dan voucher', 'Histori perubahan harga'], true],
                 'approvals' => ['Approval Settings', 'shield', 5, 'Aturan dan kotak persetujuan.', ['Limit PO, void, diskon, dan koreksi stok', 'Persetujuan dua tingkat: lokasi → kantor pusat', 'Semua dokumen yang menunggu persetujuan'], true],
                 'audit' => ['Audit Trail', 'files', 5, 'Jejak aktivitas pengguna di perusahaan.', ['Filter pengguna, kategori, lokasi, dan periode', 'Detail perubahan setiap aksi', 'Ekspor CSV'], true],
+                'integrations' => ['Integrations & API', 'swap', 6, 'Kanal e-commerce dan marketplace.', ['Kunci API untuk toko online', 'API stok, harga, dan pesanan', 'Impor pesanan marketplace dari CSV'], true],
                 'settings' => ['System Settings', 'grid', 1, 'Pengaturan sistem.', ['Profil perusahaan untuk struk', 'Awalan nomor dokumen', 'Presisi panjang dan satuan default', 'Batas hari retur'], true],
             ]],
         ];

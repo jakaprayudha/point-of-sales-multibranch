@@ -28,6 +28,41 @@ final class Settings
         'void_approval_limit' => '',
         'adjust_limit_m' => '',
         'adjust_limit_pcs' => '',
+        // Cycle count (Fase 6): interval hitung per kelas ABC, dalam hari.
+        'cycle_days_a' => '30',
+        'cycle_days_b' => '60',
+        'cycle_days_c' => '90',
+        // Pemetaan akun untuk ekspor jurnal (Fase 6).
+        'acct_cash' => '1101',
+        'acct_bank' => '1102',
+        'acct_receivable' => '1103',
+        'acct_inventory' => '1104',
+        'acct_payable' => '2101',
+        'acct_customer_deposit' => '2102',
+        'acct_sales' => '4101',
+        'acct_sales_discount' => '4102',
+        'acct_sales_return' => '4103',
+        'acct_cogs' => '5101',
+        'acct_inventory_adjustment' => '5102',
+        'acct_cash_difference' => '5103',
+    ];
+
+    /** Kunci yang disimpan dari halamannya sendiri, bukan dari form System Settings. */
+    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_'];
+
+    public const ACCOUNTS = [
+        'acct_cash' => 'Kas',
+        'acct_bank' => 'Bank (QRIS, kartu, transfer, e-wallet)',
+        'acct_receivable' => 'Piutang usaha',
+        'acct_inventory' => 'Persediaan',
+        'acct_payable' => 'Hutang usaha',
+        'acct_customer_deposit' => 'Uang muka pelanggan',
+        'acct_sales' => 'Penjualan',
+        'acct_sales_discount' => 'Potongan penjualan',
+        'acct_sales_return' => 'Retur penjualan',
+        'acct_cogs' => 'Harga pokok penjualan',
+        'acct_inventory_adjustment' => 'Selisih persediaan',
+        'acct_cash_difference' => 'Selisih kas',
     ];
 
     /** Kunci yang diatur di Administration > Approval Settings, bukan di form System Settings. */
@@ -94,7 +129,7 @@ final class Settings
         $v = [];
         $errors = [];
         foreach (self::DEFAULTS as $key => $default) {
-            if (in_array($key, self::APPROVAL_KEYS, true)) {
+            if (in_array($key, self::APPROVAL_KEYS, true) || self::isSeparate($key)) {
                 continue;
             }
             // Field yang tidak dikirim (form versi lama) memakai default, bukan dianggap kosong.
@@ -140,6 +175,30 @@ final class Settings
             $errors['return_days'] = 'Isi 0–365 hari.';
         } else {
             $v['return_days'] = (string) (int) $v['return_days'];
+        }
+        return [$v, $errors];
+    }
+
+    public static function isSeparate(string $key): bool
+    {
+        foreach (self::SEPARATE_PREFIXES as $p) {
+            if (str_starts_with($key, $p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Validasi pemetaan akun: kode akun 1–20 karakter (angka, huruf, titik, tanda hubung). */
+    public static function validateAccounts(array $in): array
+    {
+        $v = [];
+        $errors = [];
+        foreach (array_keys(self::ACCOUNTS) as $k) {
+            $v[$k] = trim((string) ($in[$k] ?? ''));
+            if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9.\-]{0,19}$/D', $v[$k])) {
+                $errors[$k] = 'Kode akun 1–20 karakter: huruf, angka, titik, atau tanda hubung.';
+            }
         }
         return [$v, $errors];
     }

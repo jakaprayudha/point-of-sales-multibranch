@@ -92,13 +92,200 @@
         });
     }
 
+    // ------------------------------------------------------------ Offline (Fase 6)
+    /*
+     * Saat koneksi putus, pencarian dan detail barang memakai katalog lokal (paket dari server),
+     * dan transaksi disimpan terenkripsi (AES-GCM, kunci tidak dapat diekspor) di IndexedDB.
+     * Antrean dikirim ke /app/sales/pos/sync saat online. Idempotency key membuat pengiriman ulang aman.
+     */
+    var branchId = root.dataset.branchId, branchCode = String(root.dataset.branchCode || 'POS').toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 10);
+    var off = { db: null, key: null, pack: null, queue: 0, syncing: false, authLost: false };
+
+    function idb() {
+        if (off.db) return Promise.resolve(off.db);
+        return new Promise(function (resolve, reject) {
+            if (!window.indexedDB) { reject(new Error('IndexedDB tidak tersedia')); return; }
+            var req = indexedDB.open('joinner-pos', 1);
+            req.onupgradeneeded = function () {
+                req.result.createObjectStore('kv');
+                req.result.createObjectStore('queue', { keyPath: 'offline_no' });
+            };
+            req.onsuccess = function () { off.db = req.result; resolve(off.db); };
+            req.onerror = function () { reject(req.error); };
+        });
+    }
+    function tx(store, mode, fn) {
+        return idb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+                var t = db.transaction(store, mode), st = t.objectStore(store), out = fn(st);
+                t.oncomplete = function () { resolve(out && 'result' in out ? out.result : out); };
+                t.onerror = function () { reject(t.error); };
+            });
+        });
+    }
+    function kvGet(k) { return tx('kv', 'readonly', function (st) { return st.get(k); }); }
+    function kvSet(k, v) { return tx('kv', 'readwrite', function (st) { st.put(v, k); }); }
+
+    /** Kunci enkripsi per perangkat: dibuat sekali, tidak dapat diekspor dari browser. */
+    function cryptoKey() {
+        if (off.key) return Promise.resolve(off.key);
+        return kvGet('cryptoKey').then(function (k) {
+            if (k) return (off.key = k);
+            return crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']).then(function (nk) {
+                off.key = nk;
+                return kvSet('cryptoKey', nk).then(function () { return nk; });
+            });
+        });
+    }
+    function encrypt(obj) {
+        return cryptoKey().then(function (k) {
+            var iv = crypto.getRandomValues(new Uint8Array(12));
+            return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, new TextEncoder().encode(JSON.stringify(obj)))
+                .then(function (buf) { return { iv: iv, data: buf }; });
+        });
+    }
+    function decrypt(rec) {
+        return cryptoKey().then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: rec.iv }, k, rec.data); })
+            .then(function (buf) { return JSON.parse(new TextDecoder().decode(buf)); });
+    }
+
+    /** Muat katalog offline dari perangkat, lalu perbarui dari server bila online. */
+    function loadPack() {
+        return kvGet('pack:' + branchId).then(function (p) { if (p && !off.pack) off.pack = p; }).catch(function () {}).then(refreshPack);
+    }
+    var packTimer = null;
+    function refreshPack() {
+        if (!navigator.onLine) return Promise.resolve();
+        return api('/app/sales/pos/offline-pack').then(function (data) {
+            if (!data.variants) return;
+            off.pack = data;
+            return kvSet('pack:' + branchId, data);
+        }).catch(function () {});
+    }
+    function refreshPackSoon() { clearTimeout(packTimer); packTimer = setTimeout(refreshPack, 1500); }
+
+    function packVariant(id) {
+        return off.pack ? off.pack.variants.filter(function (v) { return v.id === id; })[0] : null;
+    }
+    function localSearch(text) {
+        var t = text.trim().toLowerCase(), pack = off.pack;
+        if (!pack) return { error: 'Koneksi terputus dan katalog offline belum tersedia di perangkat ini.' };
+        var rollVariant = pack.roll_codes[text.trim().toUpperCase()];
+        var rows = pack.variants.filter(function (v) {
+            if (rollVariant) return v.id === rollVariant;
+            return v.sku.toLowerCase() === t || v.barcode === text.trim() || (v.label + ' ' + v.sku).toLowerCase().indexOf(t) >= 0;
+        }).slice(0, 20).map(function (v) {
+            var r = Object.assign({}, v);
+            if (rollVariant) r.scanned_roll_id = (v.rolls.filter(function (x) { return x.code === text.trim().toUpperCase(); })[0] || {}).id;
+            return r;
+        });
+        return { results: rows, offline: true };
+    }
+    function localVariant(id) {
+        var v = packVariant(id);
+        if (!v) return { error: 'Barang tidak ada di katalog offline.' };
+        var out = Object.assign({}, v);
+        out.siblings = off.pack.variants.filter(function (s) { return s.product_id === v.product_id; });
+        return { variant: out, offline: true };
+    }
+    /** Panggil server; saat offline atau jaringan gagal, pakai data lokal. */
+    function remote(url, fallback) {
+        if (!navigator.onLine) return Promise.resolve(fallback());
+        return api(url).catch(function () { return fallback(); });
+    }
+    /** Kurangi stok katalog lokal setelah transaksi offline agar kasir tidak menjual roll yang sama dua kali. */
+    function consumeLocal(cart) {
+        if (!off.pack) return;
+        cart.forEach(function (l) {
+            var v = packVariant(l.variant_id);
+            if (!v) return;
+            if (l.sell_mode === 'length') {
+                l.allocs.forEach(function (a) {
+                    v.rolls.forEach(function (r) { if (r.id === a.roll_id) r.remaining = String(Math.max(0, parseFloat(r.remaining) - a.mm / 1000)); });
+                });
+                v.rolls = v.rolls.filter(function (r) { return parseFloat(r.remaining) > 0; });
+                v.stock = String(v.rolls.reduce(function (c, r) { return c + parseFloat(r.remaining); }, 0));
+                v.roll_count = v.rolls.length;
+            } else {
+                v.stock = String(Math.max(0, parseFloat(v.stock) - l.pcs));
+            }
+        });
+        kvSet('pack:' + branchId, off.pack).catch(function () {});
+    }
+    function nextOfflineNo() {
+        return kvGet('device').then(function (dev) {
+            dev = dev || { code: Math.random().toString(36).slice(2, 6).toUpperCase(), seq: 0 };
+            dev.seq += 1;
+            return kvSet('device', dev).then(function () { return 'OFF-' + branchCode + '-' + dev.code + '-' + String(dev.seq).padStart(4, '0'); });
+        });
+    }
+    function saveOffline(payload) {
+        return nextOfflineNo().then(function (no) {
+            payload.offline_no = no;
+            payload.offline_at = new Date().toISOString();
+            return encrypt(payload).then(function (rec) {
+                return tx('queue', 'readwrite', function (st) { st.put({ offline_no: no, branch_id: branchId, iv: rec.iv, data: rec.data }); });
+            }).then(function () { return no; });
+        });
+    }
+    function countQueue() {
+        return tx('queue', 'readonly', function (st) { return st.count(); }).then(function (n) { off.queue = n; renderNet(); }).catch(function () {});
+    }
+    function renderNet(text) {
+        var el = $('pos-net'), online = navigator.onLine;
+        var state = off.authLost ? 'warn' : !online ? 'offline' : off.syncing ? 'sync' : off.queue ? 'warn' : 'online';
+        el.dataset.state = state;
+        $('pos-net-text').textContent = text || (off.authLost ? 'Login ulang untuk sinkron ' + off.queue + ' transaksi'
+            : !online ? 'Offline' + (off.queue ? ' · ' + off.queue + ' tersimpan' : '')
+            : off.syncing ? 'Menyinkronkan…' : off.queue ? off.queue + ' menunggu sinkron' : 'Online');
+    }
+    /** Kirim antrean satu per satu. Berhasil atau masuk antrean rekonsiliasi server: hapus dari perangkat. */
+    function syncQueue() {
+        if (off.syncing || !navigator.onLine) return Promise.resolve();
+        off.syncing = true;
+        renderNet();
+        return tx('queue', 'readonly', function (st) { return st.getAll(); }).then(function (items) {
+            items = (items || []).filter(function (i) { return String(i.branch_id) === String(branchId); });
+            var chain = Promise.resolve(true);
+            items.forEach(function (item) {
+                chain = chain.then(function (cont) {
+                    if (!cont) return false;
+                    return decrypt(item).then(function (payload) { return sendSync(payload, true); }).then(function (res) {
+                        if (res === 'done') return tx('queue', 'readwrite', function (st) { st.delete(item.offline_no); }).then(function () { return true; });
+                        return false;
+                    });
+                });
+            });
+            return chain;
+        }).catch(function () {}).then(function () {
+            off.syncing = false;
+            return countQueue();
+        });
+    }
+    function sendSync(payload, retryToken) {
+        return api('/app/sales/pos/sync', payload).then(function (data) {
+            if (data._status === 401) { off.authLost = true; return 'stop'; }
+            if (data._status === 419 && retryToken) {
+                return api('/app/sales/pos/token').then(function (t) { if (t.csrf) csrf = t.csrf; return sendSync(payload, false); });
+            }
+            off.authLost = false;
+            if (data.ok || data.conflict) return 'done';
+            return 'stop';
+        }).catch(function () { return 'stop'; });
+    }
+    window.addEventListener('online', function () { renderNet(); syncQueue().then(refreshPack); });
+    window.addEventListener('offline', function () { renderNet(); });
+    setInterval(function () { if (off.queue && navigator.onLine) syncQueue(); }, 20000);
+    setInterval(refreshPack, 5 * 60 * 1000);
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/app/sales/pos-sw.js').catch(function () {});
+
     // ------------------------------------------------------------ Pencarian
     var q = $('pos-q'), resultsEl = $('pos-results'), timer = null, searchSeq = 0;
 
     function search(text, autoPick) {
         var seq = ++searchSeq;
         if (text.trim() === '') { resultsEl.hidden = true; return Promise.resolve(); }
-        return api('/app/sales/pos/search?q=' + encodeURIComponent(text) + (orderParam ? '&' + orderParam : '')).then(function (data) {
+        return remote('/app/sales/pos/search?q=' + encodeURIComponent(text) + (orderParam ? '&' + orderParam : ''), function () { return localSearch(text); }).then(function (data) {
             if (seq !== searchSeq) return;
             if (data.error) { showError(data.error); return; }
             state.results = data.results || [];
@@ -163,7 +350,7 @@
 
     // ------------------------------------------------------------ Barang terpilih
     function selectVariant(id, rollId) {
-        return api('/app/sales/pos/variant/' + id + (qs() ? '?' + qs() : '')).then(function (data) {
+        return remote('/app/sales/pos/variant/' + id + (qs() ? '?' + qs() : ''), function () { return localVariant(id); }).then(function (data) {
             if (data.error) { showError(data.error); return; }
             state.variant = data.variant;
             state.variant.priceInt = toRupiah(data.variant.price);
@@ -448,13 +635,20 @@
     }
 
     // ------------------------------------------------------------ Bayar
+    /** Kebijakan offline: tempo, voucher, pelanggan terdaftar, dan pesanan perlu validasi server. */
+    function offlineProblem(t) {
+        if (order) return 'Pesanan tidak dapat diselesaikan saat offline.';
+        if (t.credit > 0) return 'Pembayaran tempo tidak tersedia saat offline.';
+        if (state.voucher) return 'Voucher tidak dapat dipakai saat offline. Hapus voucher atau tunggu koneksi.';
+        return '';
+    }
     function pay() {
         if ($('pay-btn').disabled || state.busy) return;
         var t = totals();
         state.busy = true;
         $('pay-btn').disabled = true;
         $('pay-btn').classList.add('loading');
-        api('/app/sales/pos/checkout', {
+        var payload = {
             idempotency_key: state.key,
             order_id: order ? order.id : 0,
             customer_name: state.customer ? state.customer.name : $('customer').value,
@@ -470,22 +664,46 @@
             payments: state.payments.filter(function (p) { return p.amount > 0; }).map(function (p) {
                 return { method: p.method, amount: String(p.amount) };
             })
-        }).then(function (data) {
+        };
+        var offlineBlock = offlineProblem(t);
+        var goOffline = function () {
+            if (offlineBlock) { showError(offlineBlock); return; }
+            return saveOffline(payload).then(function (no) {
+                consumeLocal(state.cart);
+                countQueue();
+                $('done-title').textContent = 'Tersimpan offline';
+                $('done-no').textContent = no;
+                $('done-offline').hidden = false;
+                $('done-total').textContent = money(t.total);
+                $('done-change').textContent = money(Math.max(0, t.change));
+                $('done-print').hidden = true;
+                $('done').hidden = false;
+                $('done-new').focus();
+            }).catch(function () { showError('Koneksi terputus dan perangkat ini tidak dapat menyimpan transaksi offline. Coba lagi saat online.'); });
+        };
+        var req = !navigator.onLine ? Promise.resolve(null).then(goOffline) : api('/app/sales/pos/checkout', payload).then(function (data) {
             if (!data.ok) {
                 // Penjualan tidak tersimpan; kunci idempotensi tetap sama agar aman bila dikirim ulang.
                 showError(data.error || 'Transaksi gagal. Coba lagi.');
                 if (data._status === 401) location.href = '/app/login';
                 return;
             }
+            $('done-title').textContent = 'Transaksi berhasil';
+            $('done-offline').hidden = true;
+            $('done-print').hidden = false;
+            refreshPackSoon();
             $('done-no').textContent = data.sale_no;
             $('done-total').textContent = money(toRupiah(data.total));
             $('done-change').textContent = money(toRupiah(data.change));
             $('done-print').href = data.receipt_url + '?print=1';
             $('done').hidden = false;
             $('done-new').focus();
-        }).catch(function () {
-            showError('Koneksi terputus. Tekan Bayar lagi; transaksi tidak akan tercatat dua kali.');
-        }).finally(function () {
+        }, function () {
+            // Jaringan gagal di tengah jalan: simpan offline. Bila server ternyata sudah menyimpannya,
+            // idempotency key yang sama membuat sinkronisasi mengembalikan transaksi yang ada, bukan ganda.
+            return goOffline();
+        });
+        req.finally(function () {
             state.busy = false;
             $('pay-btn').classList.remove('loading');
             renderPay(true);
@@ -536,7 +754,7 @@
         var text = custInput.value.trim();
         if (text.length < 2) { custList.hidden = true; return; }
         custTimer = setTimeout(function () {
-            api('/app/sales/pos/customers?q=' + encodeURIComponent(text)).then(function (data) {
+            remote('/app/sales/pos/customers?q=' + encodeURIComponent(text), function () { return { results: [] }; }).then(function (data) {
                 custResults = data.results || [];
                 custList.innerHTML = custResults.length ? custResults.map(function (c, i) {
                     return '<button type="button" role="option" data-c="' + i + '"><b>' + esc(c.name) + '</b><small>' + esc([c.code, c.phone, c.group].filter(Boolean).join(' · ')) +
@@ -625,4 +843,6 @@
 
     loadOrder();
     renderCart();
+    renderNet();
+    loadPack().then(countQueue).then(syncQueue);
 })();

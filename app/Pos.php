@@ -344,6 +344,7 @@ final class Pos
 
         $orderId = (int) ($input['order_id'] ?? 0);
         $linesIn = $input['lines'] ?? [];
+        [$offlineNo, $offlineAt] = self::offlineFields($input);
         if (!is_array($linesIn) || count($linesIn) > 100 || (!$linesIn && $orderId === 0)) {
             throw new PosError('Keranjang masih kosong.');
         }
@@ -556,10 +557,10 @@ final class Pos
             // ---- Simpan penjualan.
             $now = now();
             $saleNo = self::nextNumber($companyId, 'INV', $branch['code']);
-            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, order_id, sale_no, idempotency_key, customer_name, customer_id, subtotal, discount_total,
+            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, order_id, sale_no, idempotency_key, offline_no, offline_at, customer_name, customer_id, subtotal, discount_total,
                     voucher_code, voucher_amount, total, paid_total, change_amount, status, cashier_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
-                ->execute([$companyId, $branchId, $shift['id'], $order ? $order['id'] : null, $saleNo, $key, $customer ?: null, $cust ? $cust['id'] : null, $subtotal, $discount,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
+                ->execute([$companyId, $branchId, $shift['id'], $order ? $order['id'] : null, $saleNo, $key, $offlineNo, $offlineAt, $customer ?: null, $cust ? $cust['id'] : null, $subtotal, $discount,
                     $voucher ? $voucher['code'] : null, $voucherAmount, $total, $paid, $change, $user['id'], $now]);
             $saleId = (int) $pdo->lastInsertId();
             if ($voucher) {
@@ -620,6 +621,97 @@ final class Pos
             $pdo->rollBack();
             throw $ex;
         }
+    }
+
+    /**
+     * Data transaksi offline: nomor lokal perangkat (OFF-...) dan waktu transaksi di perangkat.
+     * Waktu dibatasi 14 hari ke belakang dan tidak boleh di masa depan (toleransi 5 menit jam perangkat).
+     * @return array{0:?string,1:?string}
+     */
+    private static function offlineFields(array $input): array
+    {
+        $no = trim((string) ($input['offline_no'] ?? ''));
+        if ($no === '') {
+            return [null, null];
+        }
+        if (!preg_match('/^OFF-[A-Z0-9-]{3,30}$/D', $no)) {
+            throw new PosError('Nomor transaksi offline tidak valid.');
+        }
+        $at = strtotime((string) ($input['offline_at'] ?? ''));
+        if ($at === false || $at > clock() + 300 || $at < clock() - 14 * 86400) {
+            throw new PosError('Waktu transaksi offline tidak valid (lebih dari 14 hari atau di masa depan).');
+        }
+        return [$no, date('Y-m-d H:i:s', $at)];
+    }
+
+    /**
+     * Ganti roll sumber transaksi offline dengan alokasi FIFO dari roll yang masih tersedia di cabang
+     * (untuk rekonsiliasi saat roll aslinya sudah habis terjual di perangkat lain).
+     */
+    public static function reallocate(int $companyId, int $branchId, array $input): array
+    {
+        $used = [];
+        foreach ($input['lines'] ?? [] as $i => $l) {
+            if (($l['uom'] ?? '') === 'pcs' || empty($l['rolls'])) {
+                continue;
+            }
+            $need = '0';
+            foreach ($l['rolls'] as $a) {
+                $need = bcadd($need, (string) ($a['length'] ?? '0'), 3);
+            }
+            $stmt = db()->prepare("SELECT r.id, r.remaining_length - COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr WHERE sr.roll_id = r.id), 0) AS free
+                FROM rolls r WHERE r.company_id = ? AND r.branch_id = ? AND r.variant_id = ? AND r.status IN ('available', 'partial') AND r.remaining_length > 0
+                ORDER BY r.received_at, r.id");
+            $stmt->execute([$companyId, $branchId, (int) ($l['variant_id'] ?? 0)]);
+            $allocs = [];
+            foreach ($stmt->fetchAll() as $r) {
+                $free = bcsub((string) $r['free'], $used[(int) $r['id']] ?? '0', 3);
+                if (bccomp($need, '0', 3) <= 0 || bccomp($free, '0', 3) <= 0) {
+                    continue;
+                }
+                $take = bccomp($free, $need, 3) >= 0 ? $need : $free;
+                $allocs[] = ['roll_id' => (int) $r['id'], 'length' => $take];
+                $used[(int) $r['id']] = bcadd($used[(int) $r['id']] ?? '0', $take, 3);
+                $need = bcsub($need, $take, 3);
+            }
+            if (bccomp($need, '0', 3) > 0) {
+                throw new PosError('Baris ' . ($i + 1) . ': stok kain di cabang tidak cukup untuk dialokasikan ulang.');
+            }
+            $input['lines'][$i]['rolls'] = $allocs;
+        }
+        return $input;
+    }
+
+    /**
+     * Paket katalog untuk POS offline: semua varian aktif dengan harga dasar, tingkatan harga umum,
+     * roll yang bisa dijual, dan stok satuan di cabang ini. Disimpan di perangkat kasir.
+     */
+    public static function offlinePack(int $companyId, int $branchId): array
+    {
+        $stmt = db()->prepare(self::variantSelect() . ' WHERE v.company_id = ? AND v.is_active = 1 AND p.is_active = 1 ORDER BY p.name, v.color_name');
+        $stmt->execute(array_merge(self::stockParams($branchId, 0), [$companyId]));
+        $variants = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $v = self::presentVariant($row);
+            $v['product_id'] = (int) $row['product_id'];
+            $v['rolls'] = [];
+            $v['tiers'] = array_map(fn ($t) => ['min' => (int) bcmul($t['min'], '1000', 0), 'price' => (int) $t['price'], 'source' => $t['source']],
+                Pricing::tiers($companyId, $branchId, null, (int) $v['id']));
+            $variants[(int) $v['id']] = $v;
+        }
+        $stmt = db()->prepare("SELECT r.id, r.variant_id, r.roll_code, r.batch, r.initial_length,
+                r.remaining_length - COALESCE((SELECT SUM(sr.qty) FROM stock_reservations sr WHERE sr.roll_id = r.id), 0) AS remaining
+            FROM rolls r WHERE r.company_id = ? AND r.branch_id = ? AND r.remaining_length > 0 AND r.status IN ('available', 'partial') ORDER BY r.received_at, r.id");
+        $stmt->execute([$companyId, $branchId]);
+        $rollCodes = [];
+        foreach ($stmt->fetchAll() as $r) {
+            if (isset($variants[(int) $r['variant_id']]) && bccomp($r['remaining'], '0', 3) > 0) {
+                $variants[(int) $r['variant_id']]['rolls'][] = ['id' => (int) $r['id'], 'code' => $r['roll_code'], 'batch' => $r['batch'],
+                    'initial' => $r['initial_length'], 'remaining' => $r['remaining']];
+                $rollCodes[$r['roll_code']] = (int) $r['variant_id'];
+            }
+        }
+        return ['generated_at' => date('c', clock()), 'variants' => array_values($variants), 'roll_codes' => $rollCodes];
     }
 
     /** @return array<int,string> roll_id => meter */

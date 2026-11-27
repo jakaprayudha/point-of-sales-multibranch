@@ -297,6 +297,9 @@ require __DIR__ . '/purchasing.php';
 require __DIR__ . '/reports.php';
 require __DIR__ . '/controls.php';
 
+// Fase 6: forecast, rak, cycle count, wave picking, jurnal, integrasi.
+require __DIR__ . '/enterprise.php';
+
 // /app/{grup}/{item}
 if (preg_match('#^/app/([a-z]+)/([a-z-]+)$#', $path, $m) && ($module = Modules::find($m[1], $m[2]))) {
     $user = $requireAuth();

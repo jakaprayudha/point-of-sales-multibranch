@@ -209,6 +209,27 @@ php database/seed-transactions.php --company=KODE_PERUSAHAAN --days=90
 ```
 Generator memakai fungsi aplikasi yang sama (checkout POS, void, retur, PO dan GRN, transfer gudang ke cabang, opname, pembayaran piutang dan hutang) dengan jam aplikasi dimajukan hari demi hari, sehingga stok, ledger, HPP, dan nomor dokumen konsisten. Kasir, supervisor cabang, dan admin gudang demo dibuat bila belum ada; username dan password awalnya dicetak di akhir. Perusahaan perlu minimal satu cabang, satu gudang, dan satu Admin HO aktif. **Jangan jalankan di perusahaan berisi data sungguhan**: transaksi demo tidak bisa dipisahkan lagi. Backup dulu (`mysqldump`).
 
+## Fase 6: Enterprise Expansion
+| Alamat | Fungsi |
+|---|---|
+| `/app/sales/pos` (offline) | POS tetap berjalan saat internet putus. Service worker (`/app/sales/pos-sw.js`) menyimpan halaman POS; katalog cabang (harga, roll, stok) disimpan di IndexedDB. Transaksi offline mendapat nomor lokal `OFF-…`, disimpan terenkripsi (AES-GCM, kunci perangkat yang tidak dapat diekspor), dan dikirim otomatis ke `/app/sales/pos/sync` saat online. Tempo, voucher, dan pesanan tidak tersedia saat offline. |
+| `/app/sales/sync` | Offline Sync: transaksi offline yang gagal (roll sudah terjual di kasir lain, shift sudah ditutup) masuk antrean. Admin Cabang memproses ulang dengan alokasi roll FIFO baru atau menutup dengan catatan. |
+| `/app/inventory/opname/{id}/scan` | Hitung opname dari ponsel: scan label roll/barcode/SKU dengan scanner atau kamera (BarcodeDetector), isi panjang/jumlah, tambah untuk pcs. Kamera juga tersedia di Putaway. Kamera butuh HTTPS. |
+| `/app/inventory/forecast` | Demand Forecast per lokasi: rata-rata tertimbang 12 minggu, tren, pola harian, safety stock, titik pesan ulang, dan saran isi ulang. Cabang membuat permintaan transfer, gudang membuat Purchase Request langsung dari saran. |
+| `/app/warehouse/bins` | Master rak per gudang (zona, kapasitas roll, buat dari pola). Setelah ada rak terdaftar, putaway hanya ke rak aktif yang belum penuh. |
+| `/app/warehouse/cycle` | Cycle count ABC: kelas dari nilai penjualan 90 hari, interval per kelas (default A 30, B 60, C 90 hari), buat opname siklus blind dari barang jatuh tempo. |
+| `/app/warehouse/wave` | Wave picking: gabungkan beberapa transfer menjadi satu daftar ambil urut rak, roll FIFO tanpa dipakai ganda, cetak, lalu konfirmasi picking sekaligus. |
+| `/app/finance/journal` | Accounting Export: jurnal double entry (penjualan, HPP, retur, uang muka, piutang, GRN, hutang, penyesuaian persediaan, selisih kas), ringkas per hari/lokasi atau per dokumen, ekspor XLSX/CSV untuk Accurate, Jurnal.id, Zahir. Kode akun dapat dipetakan. |
+| `/app/admin/integrations` | Kunci API untuk toko online/marketplace (hanya hash yang disimpan), dokumentasi API, impor pesanan marketplace dari CSV, daftar pesanan kanal online. |
+
+REST API (header `Authorization: Bearer jnr_…` atau `X-Api-Key`, 600 permintaan/jam per kunci):
+- `GET /api/v1/products` — katalog, harga, stok tersedia di cabang pemenuhan (sudah dikurangi reservasi). Filter `?sku=A,B`, `?updated_since=`.
+- `GET /api/v1/stock?sku=A,B`
+- `POST /api/v1/orders` — `{channel, external_ref, customer_name, customer_phone, lines:[{sku, qty}]}`. Pesanan menjadi Sales Order dengan reservasi stok, diselesaikan kasir di POS. Idempoten per `channel` + `external_ref`.
+- `GET /api/v1/orders/{external_ref}?channel=…`
+
+`.htaccess` meneruskan header Authorization ke PHP (dibutuhkan di PHP-FPM/CGI).
+
 ## Pengujian dengan database terpisah
 Jangan menguji di database yang sedang dipakai. Buat `config/config.test.php` (salinan `config.php` dengan `dbname=joinner_pos_test`, `base_url` `http://localhost:8099`, dan `upload_dir` ke folder terpisah), lalu:
 ```bash

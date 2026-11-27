@@ -1,0 +1,222 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Fase 6: Accounting integration lewat ekspor jurnal umum (double entry) untuk diimpor ke
+ * Accurate, Jurnal.id, Zahir, atau spreadsheet akuntan. Kode akun diatur di halaman ini (company_settings acct_*).
+ *
+ * Sumber jurnal per periode:
+ *   Penjualan      Dr Kas/Bank/Piutang/Uang muka + Dr Potongan penjualan   Cr Penjualan (subtotal)
+ *   HPP            Dr HPP                                                  Cr Persediaan
+ *   Retur          Dr Retur penjualan  Cr Kas/Bank/Piutang;  barang baik kembali: Dr Persediaan Cr HPP
+ *   Uang muka SO   Dr Kas/Bank  Cr Uang muka pelanggan (refund: kebalikannya)
+ *   Terima piutang Dr Kas/Bank  Cr Piutang
+ *   GRN            Dr Persediaan  Cr Hutang usaha
+ *   Bayar hutang   Dr Hutang usaha  Cr Kas/Bank
+ *   Penyesuaian    koreksi/opname/write-off dan selisih transfer: Persediaan ↔ Selisih persediaan (nilai HPP rata-rata saat ini)
+ *   Selisih kas    shift kasir ditutup dengan selisih: Kas ↔ Selisih kas
+ * Penjualan void tidak dijurnal (void hanya boleh selama shift masih berjalan).
+ */
+final class Journal
+{
+    public const SOURCES = [
+        'sale' => 'Penjualan', 'return' => 'Retur penjualan', 'deposit' => 'Uang muka pesanan', 'receipt' => 'Penerimaan piutang',
+        'grn' => 'Pembelian (GRN)', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'cash_diff' => 'Selisih kas',
+    ];
+
+    private static function methodAccount(string $method): string
+    {
+        return match ($method) {
+            'cash' => 'acct_cash',
+            'tempo' => 'acct_receivable',
+            'dp' => 'acct_customer_deposit',
+            default => 'acct_bank',
+        };
+    }
+
+    /**
+     * Semua entri jurnal periode. $branchIds membatasi transaksi lokasi; pembayaran piutang/hutang dan GRN selalu ikut
+     * bila lokasinya termasuk (GRN) atau bersifat perusahaan (pembayaran).
+     * @return list<array{date:string, source:string, ref:string, branch:string, memo:string, lines:list<array{0:string,1:float,2:float}>}>
+     */
+    public static function entries(int $companyId, array $branchIds, string $from, string $to): array
+    {
+        [$in, $ids] = Reports::in($branchIds);
+        $b = [$from . ' 00:00:00', date('Y-m-d', strtotime($to) + 86400) . ' 00:00:00'];
+        $pdo = db();
+        $q = function (string $sql, array $p) use ($pdo): array {
+            $s = $pdo->prepare($sql);
+            $s->execute($p);
+            return $s->fetchAll();
+        };
+        $out = [];
+        $add = function (string $date, string $source, string $ref, string $branch, string $memo, array $lines) use (&$out): void {
+            $lines = array_values(array_filter($lines, fn ($l) => round($l[1], 2) != 0.0 || round($l[2], 2) != 0.0));
+            if ($lines) {
+                $out[] = ['date' => substr($date, 0, 10), 'source' => $source, 'ref' => $ref, 'branch' => $branch, 'memo' => $memo, 'lines' => $lines];
+            }
+        };
+
+        // ---- Penjualan dan HPP
+        $sales = $q("SELECT s.id, s.sale_no, s.created_at, s.subtotal, s.discount_total, s.voucher_amount, s.change_amount, s.customer_name, b.code AS branch,
+                (SELECT COALESCE(SUM(l.base_qty * l.unit_cost), 0) FROM sale_lines l WHERE l.sale_id = s.id AND l.unit_cost IS NOT NULL) AS cogs
+            FROM sales s JOIN branches b ON b.id = s.branch_id WHERE s.company_id = ? AND s.status = 'completed' AND s.created_at >= ? AND s.created_at < ? AND s.branch_id IN ($in)",
+            array_merge([$companyId], $b, $ids));
+        $pay = [];
+        if ($sales) {
+            [$sin, $sids] = Reports::in(array_column($sales, 'id'));
+            foreach ($q("SELECT sale_id, method, SUM(amount) AS amount FROM payments WHERE sale_id IN ($sin) GROUP BY sale_id, method", $sids) as $p) {
+                $pay[(int) $p['sale_id']][$p['method']] = (float) $p['amount'];
+            }
+        }
+        foreach ($sales as $s) {
+            $lines = [];
+            foreach ($pay[(int) $s['id']] ?? [] as $m => $amt) {
+                $lines[] = [self::methodAccount($m), $m === 'cash' ? $amt - (float) $s['change_amount'] : $amt, 0.0];
+            }
+            $lines[] = ['acct_sales_discount', (float) $s['discount_total'] + (float) $s['voucher_amount'], 0.0];
+            $lines[] = ['acct_sales', 0.0, (float) $s['subtotal']];
+            $lines[] = ['acct_cogs', round((float) $s['cogs'], 2), 0.0];
+            $lines[] = ['acct_inventory', 0.0, round((float) $s['cogs'], 2)];
+            $add($s['created_at'], 'sale', $s['sale_no'], $s['branch'], 'Penjualan ' . ($s['customer_name'] ?: 'umum'), $lines);
+        }
+
+        // ---- Retur
+        foreach ($q("SELECT r.return_no, r.created_at, r.refund_amount, r.refund_method, r.item_condition, b.code AS branch, s.sale_no,
+                (SELECT COALESCE(SUM(rl.base_qty * l.unit_cost), 0) FROM sales_return_lines rl JOIN sale_lines l ON l.id = rl.sale_line_id WHERE rl.return_id = r.id AND l.unit_cost IS NOT NULL) AS cost
+            FROM sales_returns r JOIN branches b ON b.id = r.branch_id JOIN sales s ON s.id = r.sale_id
+            WHERE r.company_id = ? AND r.created_at >= ? AND r.created_at < ? AND r.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $r) {
+            $lines = [['acct_sales_return', (float) $r['refund_amount'], 0.0], [self::methodAccount($r['refund_method']), 0.0, (float) $r['refund_amount']]];
+            if ($r['item_condition'] === 'good') {
+                $lines[] = ['acct_inventory', round((float) $r['cost'], 2), 0.0];
+                $lines[] = ['acct_cogs', 0.0, round((float) $r['cost'], 2)];
+            }
+            $add($r['created_at'], 'return', $r['return_no'], $r['branch'], 'Retur atas ' . $r['sale_no'], $lines);
+        }
+
+        // ---- Uang muka pesanan
+        foreach ($q("SELECT op.kind, op.method, op.amount, op.created_at, o.order_no, b.code AS branch FROM order_payments op JOIN sales_orders o ON o.id = op.order_id
+            JOIN branches b ON b.id = o.branch_id WHERE o.company_id = ? AND op.created_at >= ? AND op.created_at < ? AND o.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $p) {
+            $amt = (float) $p['amount'];
+            $isDp = $p['kind'] === 'dp';
+            $add($p['created_at'], 'deposit', $p['order_no'], $p['branch'], $isDp ? 'Uang muka pesanan' : 'Pengembalian uang muka',
+                [[self::methodAccount($p['method']), $isDp ? $amt : 0.0, $isDp ? 0.0 : $amt], ['acct_customer_deposit', $isDp ? 0.0 : $amt, $isDp ? $amt : 0.0]]);
+        }
+
+        // ---- Penerimaan piutang (tingkat perusahaan)
+        foreach ($q("SELECT cr.receipt_no, cr.amount, cr.method, cr.created_at, c.name FROM customer_receipts cr JOIN customers c ON c.id = cr.customer_id
+            WHERE cr.company_id = ? AND cr.created_at >= ? AND cr.created_at < ?", array_merge([$companyId], $b)) as $r) {
+            $add($r['created_at'], 'receipt', $r['receipt_no'], 'HO', 'Pembayaran piutang ' . $r['name'],
+                [[self::methodAccount($r['method']), (float) $r['amount'], 0.0], ['acct_receivable', 0.0, (float) $r['amount']]]);
+        }
+
+        // ---- GRN
+        foreach ($q("SELECT g.grn_no, g.total_cost, g.created_at, b.code AS branch, s.name AS supplier FROM goods_receipts g JOIN branches b ON b.id = g.branch_id
+            LEFT JOIN suppliers s ON s.id = g.supplier_id WHERE g.company_id = ? AND g.created_at >= ? AND g.created_at < ? AND g.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $g) {
+            $add($g['created_at'], 'grn', $g['grn_no'], $g['branch'], 'Pembelian ' . ($g['supplier'] ?: 'tanpa supplier'),
+                [['acct_inventory', (float) $g['total_cost'], 0.0], ['acct_payable', 0.0, (float) $g['total_cost']]]);
+        }
+
+        // ---- Pembayaran hutang (tingkat perusahaan)
+        foreach ($q("SELECT sp.payment_no, sp.amount, sp.method, sp.created_at, s.name FROM supplier_payments sp JOIN suppliers s ON s.id = sp.supplier_id
+            WHERE sp.company_id = ? AND sp.created_at >= ? AND sp.created_at < ?", array_merge([$companyId], $b)) as $p) {
+            $add($p['created_at'], 'payment', $p['payment_no'], 'HO', 'Pembayaran ke ' . $p['name'],
+                [['acct_payable', (float) $p['amount'], 0.0], [self::methodAccount($p['method']), 0.0, (float) $p['amount']]]);
+        }
+
+        // ---- Penyesuaian persediaan (koreksi, opname, write-off) per dokumen
+        foreach ($q("SELECT m.type, m.ref_type, m.ref_id, DATE(m.created_at) AS d, MIN(m.created_at) AS at, b.code AS branch,
+                SUM(m.qty * COALESCE(v.cost_price, 0)) AS value, GROUP_CONCAT(DISTINCT m.note SEPARATOR '; ') AS note
+            FROM inventory_movements m JOIN branches b ON b.id = m.branch_id JOIN product_variants v ON v.id = m.variant_id
+            WHERE m.company_id = ? AND m.type IN ('adjustment', 'opname_adjustment', 'write_off') AND m.created_at >= ? AND m.created_at < ? AND m.branch_id IN ($in)
+            GROUP BY m.type, m.ref_type, m.ref_id, d, b.code", array_merge([$companyId], $b, $ids)) as $m) {
+            $v = round((float) $m['value'], 2);
+            $ref = strtoupper(substr($m['type'], 0, 3)) . '-' . ($m['ref_type'] ?? '') . '-' . ($m['ref_id'] ?? '0');
+            $add($m['at'], 'adjustment', $ref, $m['branch'], (Stock::MOVEMENT_TYPES[$m['type']] ?? $m['type']) . ($m['note'] ? ': ' . mb_substr($m['note'], 0, 80) : ''),
+                $v >= 0 ? [['acct_inventory', $v, 0.0], ['acct_inventory_adjustment', 0.0, $v]] : [['acct_inventory_adjustment', -$v, 0.0], ['acct_inventory', 0.0, -$v]]);
+        }
+        // Selisih transfer (dikirim lebih banyak daripada diterima).
+        foreach ($q("SELECT t.transfer_no, t.received_at, tb.code AS branch,
+                SUM((tl.sent_qty - COALESCE(tl.received_qty, tl.sent_qty)) * COALESCE(v.cost_price, 0)) AS loss
+            FROM transfers t JOIN branches tb ON tb.id = t.to_branch_id JOIN transfer_lines tl ON tl.transfer_id = t.id JOIN product_variants v ON v.id = tl.variant_id
+            WHERE t.company_id = ? AND t.received_at >= ? AND t.received_at < ? AND t.to_branch_id IN ($in) GROUP BY t.id HAVING loss <> 0", array_merge([$companyId], $b, $ids)) as $t) {
+            $v = round((float) $t['loss'], 2);
+            $add($t['received_at'], 'adjustment', $t['transfer_no'], $t['branch'], 'Selisih penerimaan transfer',
+                $v > 0 ? [['acct_inventory_adjustment', $v, 0.0], ['acct_inventory', 0.0, $v]] : [['acct_inventory', -$v, 0.0], ['acct_inventory_adjustment', 0.0, -$v]]);
+        }
+
+        // ---- Selisih kas shift
+        foreach ($q("SELECT sh.id, sh.closed_at, sh.difference, b.code AS branch, u.name FROM cashier_shifts sh JOIN branches b ON b.id = sh.branch_id JOIN users u ON u.id = sh.user_id
+            WHERE sh.company_id = ? AND sh.status = 'closed' AND sh.difference <> 0 AND sh.closed_at >= ? AND sh.closed_at < ? AND sh.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $sh) {
+            $d = (float) $sh['difference'];
+            $add($sh['closed_at'], 'cash_diff', 'SHIFT-' . $sh['id'], $sh['branch'], 'Selisih kas shift ' . $sh['name'],
+                $d < 0 ? [['acct_cash_difference', -$d, 0.0], ['acct_cash', 0.0, -$d]] : [['acct_cash', $d, 0.0], ['acct_cash_difference', 0.0, $d]]);
+        }
+        usort($out, fn ($a, $b) => [$a['date'], $a['source'], $a['ref']] <=> [$b['date'], $b['source'], $b['ref']]);
+        return $out;
+    }
+
+    /** Ringkas: satu jurnal per tanggal, lokasi, dan jenis sumber; baris akun yang sama dijumlahkan. */
+    public static function summarize(array $entries): array
+    {
+        $groups = [];
+        foreach ($entries as $e) {
+            $k = $e['date'] . '|' . $e['branch'] . '|' . $e['source'];
+            $g = &$groups[$k];
+            $g ??= ['date' => $e['date'], 'source' => $e['source'], 'ref' => '', 'branch' => $e['branch'], 'memo' => '', 'lines' => [], 'count' => 0];
+            $g['count']++;
+            foreach ($e['lines'] as [$acct, $dr, $cr]) {
+                $g['lines'][$acct][0] = ($g['lines'][$acct][0] ?? 0) + $dr;
+                $g['lines'][$acct][1] = ($g['lines'][$acct][1] ?? 0) + $cr;
+            }
+            unset($g);
+        }
+        $out = [];
+        foreach ($groups as $g) {
+            $lines = [];
+            foreach ($g['lines'] as $acct => [$dr, $cr]) {
+                // Akun yang muncul di kedua sisi ditampilkan neto.
+                $net = round($dr - $cr, 2);
+                if ($net != 0.0) {
+                    $lines[] = [$acct, max(0, $net), max(0, -$net)];
+                }
+            }
+            $g['lines'] = $lines;
+            $g['ref'] = self::SOURCES[$g['source']] . ' ' . $g['branch'] . ' ' . $g['date'];
+            $g['memo'] = $g['count'] . ' dokumen';
+            $out[] = $g;
+        }
+        return $out;
+    }
+
+    /** Spec tabel (format Reports/Export): satu baris per baris akun. */
+    public static function spec(int $companyId, array $entries): array
+    {
+        $cfg = Settings::all($companyId);
+        $rows = [];
+        $dr = 0.0;
+        $cr = 0.0;
+        foreach ($entries as $i => $e) {
+            $no = sprintf('JV-%s-%04d', str_replace('-', '', $e['date']), $i + 1);
+            foreach ($e['lines'] as [$acct, $d, $c]) {
+                $rows[] = ['date' => $e['date'], 'no' => $no, 'ref' => $e['ref'], 'branch' => $e['branch'], 'account' => $cfg[$acct] ?? $acct,
+                    'account_name' => Settings::ACCOUNTS[$acct] ?? $acct, 'debit' => round($d, 2), 'credit' => round($c, 2), 'memo' => $e['memo']];
+                $dr += $d;
+                $cr += $c;
+            }
+        }
+        return ['columns' => [['date', 'Tanggal', 'date'], ['no', 'No. jurnal', 'mono'], ['ref', 'Referensi', 'mono'], ['branch', 'Lokasi', 'mono'],
+            ['account', 'Kode akun', 'mono'], ['account_name', 'Nama akun', 'text'], ['debit', 'Debit', 'money', true], ['credit', 'Kredit', 'money', true], ['memo', 'Keterangan', 'text']],
+            'rows' => $rows, 'totals' => ['debit' => (string) round($dr, 2), 'credit' => (string) round($cr, 2)], 'chart' => null, 'note' => '', 'truncated' => 0];
+    }
+
+    /** Entri yang tidak seimbang (seharusnya kosong). */
+    public static function unbalanced(array $entries): array
+    {
+        return array_values(array_filter($entries, function ($e) {
+            $d = array_sum(array_column($e['lines'], 1));
+            $c = array_sum(array_column($e['lines'], 2));
+            return abs($d - $c) > 0.5;
+        }));
+    }
+}

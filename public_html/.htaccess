@@ -6,6 +6,9 @@ RewriteEngine On
 # Aktifkan setelah SSL terpasang:
 # RewriteCond %{HTTPS} !=on
 # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# Teruskan header Authorization ke PHP (PHP-FPM/CGI sering membuangnya) untuk REST API /api/v1.
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 RewriteCond %{REQUEST_FILENAME} !-f
 RewriteRule ^ index.php [L]
 </IfModule>

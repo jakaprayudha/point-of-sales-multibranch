@@ -13,6 +13,7 @@ $action = '/app/inventory/opname/' . (int) $o['id'];
         <p class="muted"><?= e($o['branch_name']) ?> · <?= e(Stock::OPNAME_SCOPES[$o['scope']] ?? $o['scope']) ?><?= $o['category_name'] ? ' · ' . e($o['category_name']) : '' ?><?= $o['blind'] ? ' · blind count' : '' ?>
             · <?= status_badge(Stock::OPNAME_STATUS, $o['status']) ?></p>
     </div>
+    <?php if ($editable): ?><div class="title-actions"><a class="btn btn-primary" href="<?= $action ?>/scan"><?= icon('scan') ?> Mode scan (ponsel)</a></div><?php endif; ?>
 </div>
 
 <section class="info-grid">

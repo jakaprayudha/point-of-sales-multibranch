@@ -434,6 +434,14 @@ final class Audit
         'company.targets_updated' => 'Target penjualan diubah',
         'company.demo_transactions_seeded' => 'Transaksi demo dibuat',
         'reports.exported' => 'Laporan diekspor',
+        'sales.offline_synced' => 'Transaksi offline tersinkron',
+        'sales.offline_conflict' => 'Konflik transaksi offline',
+        'sales.offline_resolved' => 'Konflik offline diselesaikan',
+        'sales.orders_imported' => 'Pesanan marketplace diimpor',
+        'warehouse.bins_updated' => 'Lokasi rak diubah',
+        'company.accounts_updated' => 'Pemetaan akun diubah',
+        'company.api_key_created' => 'Kunci API dibuat',
+        'company.api_key_revoked' => 'Kunci API dicabut',
     ];
 
     /** Kategori Audit Trail perusahaan (awalan action => label). */

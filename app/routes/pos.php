@@ -71,6 +71,126 @@ if ($path === '/app/sales/pos') {
     ]);
 }
 
+// ---------------------------------------------------------------- POS offline (Fase 6)
+// Service worker: halaman POS dan asetnya tetap terbuka saat koneksi putus. Scope /app/sales/ (mencakup /app/sales/pos).
+if ($path === '/app/sales/pos-sw.js') {
+    header('Content-Type: application/javascript; charset=UTF-8');
+    header('Cache-Control: no-cache');
+    readfile(__DIR__ . '/../../public_html/assets/js/pos-sw.js');
+    exit;
+}
+if (in_array($path, ['/app/sales/pos/offline-pack', '/app/sales/pos/token', '/app/sales/pos/sync'], true)) {
+    $user = Auth::user();
+    if ($user === null) {
+        json_response(['error' => 'Sesi berakhir. Login kembali untuk sinkronisasi.'], 401);
+    }
+    if ($user['branch'] === null || $user['must_change_password'] || !Auth::can('sales.pos.manage')) {
+        json_response(['error' => 'Fitur ini hanya dapat dipakai kasir di cabang yang dipilih.'], 403);
+    }
+    $companyId = (int) $user['company_id'];
+    $branchId = (int) $user['branch']['id'];
+    if ($path === '/app/sales/pos/token') {
+        json_response(['csrf' => csrf_token(), 'branch_id' => $branchId]);
+    }
+    if ($path === '/app/sales/pos/offline-pack') {
+        json_response(['branch_id' => $branchId, 'branch_code' => $user['branch']['code']] + Pos::offlinePack($companyId, $branchId));
+    }
+    if ($method !== 'POST') {
+        json_response(['error' => 'Metode tidak didukung.'], 405);
+    }
+    // Sinkronisasi satu transaksi offline. Gagal karena data bisnis → antrean rekonsiliasi (dianggap selesai oleh perangkat).
+    $input = json_input();
+    $offlineNo = (string) ($input['offline_no'] ?? '');
+    if (!preg_match('/^OFF-[A-Z0-9-]{3,30}$/D', $offlineNo)) {
+        json_response(['error' => 'Nomor transaksi offline tidak valid.'], 422);
+    }
+    $stmt = db()->prepare('SELECT id, sale_no, total FROM sales WHERE company_id = ? AND offline_no = ?');
+    $stmt->execute([$companyId, $offlineNo]);
+    if ($sale = $stmt->fetch()) {
+        json_response(['ok' => true, 'sale_id' => (int) $sale['id'], 'sale_no' => $sale['sale_no'], 'duplicate' => true]);
+    }
+    $stmt = db()->prepare('SELECT id FROM pos_offline_conflicts WHERE company_id = ? AND offline_no = ?');
+    $stmt->execute([$companyId, $offlineNo]);
+    if ($stmt->fetchColumn()) {
+        json_response(['ok' => false, 'conflict' => true, 'error' => 'Transaksi sudah ada di antrean rekonsiliasi.']);
+    }
+    $conflict = function (string $error) use ($companyId, $branchId, $user, $offlineNo, $input): never {
+        $at = strtotime((string) ($input['offline_at'] ?? '')) ?: clock();
+        $total = array_reduce(is_array($input['payments'] ?? null) ? $input['payments'] : [], fn ($c, $p) => $c + (float) ($p['amount'] ?? 0), 0.0);
+        db()->prepare('INSERT INTO pos_offline_conflicts (company_id, branch_id, user_id, offline_no, offline_at, total, payload, error, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, \'open\', ?)')
+            ->execute([$companyId, $branchId, $user['id'], $offlineNo, date('Y-m-d H:i:s', $at), $total,
+                json_encode($input, JSON_UNESCAPED_UNICODE), mb_substr($error, 0, 255), now()]);
+        Audit::log('sales.offline_conflict', $companyId, (int) $user['id'], 'offline', $offlineNo, ['error' => $error]);
+        json_response(['ok' => false, 'conflict' => true, 'error' => $error]);
+    };
+    $shift = Pos::openShift($user, $branchId);
+    if (!$shift) {
+        $conflict('Shift kasir sudah ditutup saat transaksi offline disinkronkan.');
+    }
+    try {
+        $result = Pos::checkout($user, Company::findBranch($companyId, $branchId), $shift, $input);
+        Audit::log('sales.offline_synced', $companyId, (int) $user['id'], 'sale', (string) $result['sale_id'], ['offline_no' => $offlineNo]);
+        json_response(['ok' => true] + $result);
+    } catch (PosError $ex) {
+        $conflict($ex->getMessage());
+    }
+}
+
+// ---------------------------------------------------------------- Offline Sync (antrean rekonsiliasi)
+if ($path === '/app/sales/sync') {
+    [$user, $branch] = $storeContext('sales', 'sync');
+    $module = Modules::find('sales', 'sync');
+    $companyId = (int) $user['company_id'];
+    $branchId = (int) $branch['id'];
+    $canManage = Auth::can('sales.sync.manage');
+    if ($method === 'POST') {
+        $stmt = db()->prepare("SELECT * FROM pos_offline_conflicts WHERE id = ? AND company_id = ? AND branch_id = ? AND status = 'open'");
+        $stmt->execute([(int) input('id'), $companyId, $branchId]);
+        $c = $stmt->fetch();
+        try {
+            if (!$canManage) {
+                throw new PosError('Rekonsiliasi dilakukan Admin Cabang.');
+            }
+            if (!$c) {
+                throw new PosError('Antrean tidak ditemukan atau sudah diselesaikan.');
+            }
+            if (input('action') === 'retry') {
+                // Proses ulang dengan roll FIFO yang masih tersedia, di shift Admin Cabang yang sedang berjalan.
+                $shift = Pos::openShift($user, $branchId) ?? throw new PosError('Buka shift kasir Anda terlebih dahulu untuk memproses ulang transaksi.');
+                $payload = json_decode($c['payload'], true);
+                $payload = Pos::reallocate($companyId, $branchId, $payload);
+                $result = Pos::checkout($user, Company::findBranch($companyId, $branchId), $shift, $payload);
+                db()->prepare("UPDATE pos_offline_conflicts SET status = 'synced', sale_id = ?, resolution = ?, resolved_by = ?, resolved_at = ? WHERE id = ?")
+                    ->execute([$result['sale_id'], 'Diproses ulang dengan alokasi roll baru', $user['id'], now(), $c['id']]);
+                Audit::log('sales.offline_resolved', $companyId, (int) $user['id'], 'sale', (string) $result['sale_id'], ['offline_no' => $c['offline_no'], 'action' => 'retry']);
+                flash('success', "Transaksi {$c['offline_no']} tercatat sebagai {$result['sale_no']}.");
+            } elseif (input('action') === 'close') {
+                $note = trim(input('note'));
+                if (mb_strlen($note) < 5) {
+                    throw new PosError('Tulis penyelesaian (minimal 5 karakter), misalnya "uang dikembalikan ke pelanggan".');
+                }
+                db()->prepare("UPDATE pos_offline_conflicts SET status = 'closed', resolution = ?, resolved_by = ?, resolved_at = ? WHERE id = ?")
+                    ->execute([mb_substr($note, 0, 255), $user['id'], now(), $c['id']]);
+                Audit::log('sales.offline_resolved', $companyId, (int) $user['id'], 'offline', $c['offline_no'], ['action' => 'close', 'note' => $note]);
+                flash('success', "Antrean {$c['offline_no']} ditutup.");
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/sales/sync');
+    }
+    $stmt = db()->prepare('SELECT c.*, u.name AS user_name, ru.name AS resolved_by_name, s.sale_no FROM pos_offline_conflicts c JOIN users u ON u.id = c.user_id
+        LEFT JOIN users ru ON ru.id = c.resolved_by LEFT JOIN sales s ON s.id = c.sale_id WHERE c.company_id = ? AND c.branch_id = ? ORDER BY c.status = \'open\' DESC, c.id DESC LIMIT 100');
+    $stmt->execute([$companyId, $branchId]);
+    $conflicts = $stmt->fetchAll();
+    $stmt = db()->prepare('SELECT s.id, s.sale_no, s.offline_no, s.offline_at, s.created_at, s.total, u.name AS cashier FROM sales s JOIN users u ON u.id = s.cashier_id
+        WHERE s.company_id = ? AND s.branch_id = ? AND s.offline_no IS NOT NULL ORDER BY s.id DESC LIMIT 50');
+    $stmt->execute([$companyId, $branchId]);
+    $synced = $stmt->fetchAll();
+    $appPage('offline-sync', $module['label'], compact('user', 'module', 'branch', 'conflicts', 'synced', 'canManage'));
+}
+
 if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\d+)$#', $path, $vm) || $path === '/app/sales/pos/checkout'
     || $path === '/app/sales/pos/customers' || $path === '/app/sales/pos/voucher') {
     $user = Auth::user();

@@ -39,4 +39,8 @@ require __DIR__ . '/Reports.php';
 require __DIR__ . '/Export.php';
 require __DIR__ . '/Approvals.php';
 require __DIR__ . '/DemoTransactions.php';
+require __DIR__ . '/Warehouse.php';
+require __DIR__ . '/Forecast.php';
+require __DIR__ . '/Journal.php';
+require __DIR__ . '/Integrations.php';
 require __DIR__ . '/view_helpers.php';

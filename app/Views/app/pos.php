@@ -41,12 +41,14 @@
 <div class="pos" id="pos"
      data-order='<?= $order ? e(json_encode(['id' => (int) $order['id'], 'no' => $order['order_no'], 'customer' => $order['customer_name'], 'dp' => (int) $order['dp_amount'], 'cart' => $order['cart']], JSON_UNESCAPED_UNICODE)) : '' ?>'
      data-csrf="<?= e(csrf_token()) ?>"
+     data-branch-id="<?= (int) $branch['id'] ?>" data-branch-code="<?= e($branch['code']) ?>" data-user-id="<?= (int) $user['id'] ?>"
      data-discount-limit="<?= $discountLimit ?>"
      data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS + [Pos::CREDIT => 'Tempo'], JSON_UNESCAPED_UNICODE)) ?>'>
 
     <header class="pos-bar">
         <div class="pos-where"><span class="ico-tile sm store"><?= icon('store') ?></span>
             <div><b><?= e($branch['name']) ?></b><small>Shift dibuka <?= e(format_datetime($shift['opened_at'])) ?> · <?= e($user['name']) ?></small></div></div>
+        <a class="net-status" id="pos-net" href="/app/sales/sync" data-state="online" aria-live="polite"><i aria-hidden="true"></i><span id="pos-net-text">Online</span></a>
         <div class="pos-keys" aria-hidden="true"><kbd>F2</kbd> cari <kbd>Enter</kbd> tambah <kbd>F9</kbd> bayar</div>
         <a class="btn btn-ghost btn-sm" href="/app/sales/history"><?= icon('receipt') ?> Riwayat</a>
         <a class="btn btn-ghost btn-sm" href="/app/finance/cash"><?= icon('cash') ?> Tutup shift</a>
@@ -148,6 +150,7 @@
             <span class="ico-tile ok lg"><?= icon('check') ?></span>
             <h2 id="done-title">Transaksi berhasil</h2>
             <p class="muted" id="done-no"></p>
+            <p class="notice info" id="done-offline" hidden><?= icon('clock') ?><span>Tersimpan di perangkat karena koneksi putus. Transaksi dikirim otomatis saat online; nomor struk resmi dibuat saat itu.</span></p>
             <dl class="sum">
                 <div class="sum-total"><dt>Total</dt><dd id="done-total"></dd></div>
                 <div class="sum-change"><dt>Kembalian</dt><dd id="done-change"></dd></div>

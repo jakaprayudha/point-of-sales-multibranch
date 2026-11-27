@@ -177,6 +177,83 @@ if ($path === '/app/inventory/rolls' || preg_match('#^/app/inventory/rolls/(\d+)
 }
 
 // ---------------------------------------------------------------- Stock Opname
+// ---------------------------------------------------------------- Mobile stock counting (Fase 6): scan dari ponsel
+if (preg_match('#^/app/inventory/opname/(\d+)/scan$#', $path, $sm)) {
+    [$user, $module, $companyId, $canManage] = $opsContext('inventory', 'opname');
+    $opname = Stock::findOpname($companyId, (int) $sm[1], $user['scope'] === 'company' ? null : array_map('intval', array_keys($user['branches'])));
+    if (!$opname) {
+        $method === 'POST' ? json_response(['error' => 'Opname tidak ditemukan.'], 404) : $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
+    }
+    $editable = $opname['status'] === 'counting' && $canManage && isset($user['branches'][(int) $opname['branch_id']]);
+    $present = function (array $l) use ($opname): array {
+        $len = $l['sell_mode'] === 'length';
+        $hide = (bool) $opname['blind'];
+        return ['id' => (int) $l['id'], 'label' => variant_label($l), 'sku' => $l['sku'], 'roll' => $l['roll_code'], 'unit' => $len ? 'm' : 'pcs',
+            'color_hex' => $l['color_hex'], 'system' => $hide ? null : ($len ? Num::length($l['system_qty']) : Num::format($l['system_qty'])),
+            'system_raw' => $hide ? null : $l['system_qty'], 'counted' => $l['counted_qty'] === null ? null : ($len ? Num::length($l['counted_qty']) : Num::format($l['counted_qty'])),
+            'counted_raw' => $l['counted_qty'], 'reason' => (string) $l['reason']];
+    };
+    if ($method === 'POST') {
+        if (!$editable) {
+            json_response(['error' => 'Opname ini tidak sedang dalam penghitungan, atau Anda tidak memiliki izin.'], 403);
+        }
+        $in = json_input();
+        $code = strtoupper(trim((string) ($in['code'] ?? '')));
+        $lineId = (int) ($in['line_id'] ?? 0);
+        $line = null;
+        foreach ($opname['lines'] as $l) {
+            if (($lineId && (int) $l['id'] === $lineId) || (!$lineId && $l['roll_code'] !== null && strtoupper($l['roll_code']) === $code)) {
+                $line = $l;
+                break;
+            }
+        }
+        if (!$line && !$lineId && $code !== '') {
+            // Barang satuan: scan SKU atau barcode varian.
+            $stmt = db()->prepare('SELECT id FROM product_variants WHERE company_id = ? AND (UPPER(sku) = ? OR barcode = ?)');
+            $stmt->execute([$companyId, $code, $code]);
+            $vid = (int) $stmt->fetchColumn();
+            foreach ($opname['lines'] as $l) {
+                if ((int) $l['variant_id'] === $vid && $l['roll_id'] === null) {
+                    $line = $l;
+                    break;
+                }
+            }
+            if (!$line && $vid) {
+                json_response(['error' => "Barang $code dihitung per roll. Scan label roll-nya."], 422);
+            }
+        }
+        if (!$line) {
+            json_response(['error' => "Kode $code tidak ada di daftar opname ini. Bila barangnya ada secara fisik, catat di keterangan opname."], 404);
+        }
+        $isLen = $line['sell_mode'] === 'length';
+        if (!array_key_exists('qty', $in)) {
+            json_response(['line' => $present($line)]);   // hanya lookup
+        }
+        $qty = Num::parse(str_replace(',', '.', trim((string) $in['qty'])), $isLen ? 3 : 0);
+        if ($qty === null) {
+            json_response(['error' => $isLen ? 'Panjang fisik tidak valid, contoh 23,45.' : 'Jumlah harus bilangan bulat.'], 422);
+        }
+        if (($in['mode'] ?? 'set') === 'add' && $line['counted_qty'] !== null) {
+            $qty = bcadd($line['counted_qty'], $qty, $isLen ? 3 : 0);
+        }
+        try {
+            Stock::saveCounts($opname, [$line['id'] => $qty], [$line['id'] => mb_substr(trim((string) ($in['reason'] ?? $line['reason'] ?? '')), 0, 255)]);
+        } catch (PosError $ex) {
+            json_response(['error' => $ex->getMessage()], 422);
+        }
+        $opname = Stock::findOpname($companyId, (int) $opname['id'], null);
+        foreach ($opname['lines'] as $l) {
+            if ((int) $l['id'] === (int) $line['id']) {
+                $line = $l;
+            }
+        }
+        json_response(['ok' => true, 'line' => $present($line), 'progress' => ['counted' => $opname['counted'], 'total' => count($opname['lines'])]]);
+    }
+    $lines = array_map($present, $opname['lines']);
+    $module = $module + ['crumb' => $opname['opname_no']];
+    $appPage('opname-scan', 'Scan ' . $opname['opname_no'], compact('user', 'module', 'opname', 'lines', 'editable'));
+}
+
 if ($path === '/app/inventory/opname' || preg_match('#^/app/inventory/opname/(new|\d+)$#', $path, $om)) {
     $sub = $om[1] ?? null;
     [$user, $module, $companyId, $canManage, $scope] = $opsContext('inventory', 'opname', $sub === 'new' ? 'any' : null);

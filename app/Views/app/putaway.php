@@ -4,7 +4,7 @@
     <div>
         <p class="eyebrow">Warehouse</p>
         <h1>Putaway · <?= e($user['branch']['name']) ?></h1>
-        <p class="muted">Pindahkan roll dari area penerimaan ke lokasi simpan (rak/bin). Scan kode roll, lalu scan atau ketik kode lokasi.</p>
+        <p class="muted">Pindahkan roll dari area penerimaan ke lokasi simpan (rak/bin). Scan kode roll, lalu scan atau ketik kode lokasi. Di ponsel, tombol kamera di samping kolom dapat dipakai untuk scan.<?php if (Warehouse::hasRegistry((int) $user['branch']['id'])): ?> Hanya rak terdaftar di <a href="/app/warehouse/bins">Bin Locations</a> yang diterima.<?php endif; ?></p>
     </div>
 </div>
 <div class="split-layout">
@@ -35,8 +35,8 @@
         <?php if ($canManage): ?>
         <form method="post" action="/app/warehouse/putaway" novalidate data-validate class="stack-form">
             <?= csrf_field() ?>
-            <?= form_field('roll_code', 'Kode roll', 'text', '', null, ['required' => true, 'autofocus' => true, 'class' => 'upper mono', 'autocomplete' => 'off', 'placeholder' => 'Scan label roll']) ?>
-            <?= form_field('bin', 'Lokasi simpan', 'text', (string) ($_GET['bin'] ?? ''), null, ['required' => true, 'class' => 'upper mono', 'maxlength' => 40, 'autocomplete' => 'off', 'placeholder' => 'A-01-03'], 'Kode lokasi terakhir diingat agar scan beberapa roll ke rak yang sama lebih cepat.') ?>
+            <?= form_field('roll_code', 'Kode roll', 'text', '', null, ['required' => true, 'autofocus' => true, 'class' => 'upper mono', 'autocomplete' => 'off', 'placeholder' => 'Scan label roll', 'data-scan' => true]) ?>
+            <?= form_field('bin', 'Lokasi simpan', 'text', (string) ($_GET['bin'] ?? ''), null, ['required' => true, 'class' => 'upper mono', 'maxlength' => 40, 'autocomplete' => 'off', 'placeholder' => 'A-01-03', 'data-scan' => true], 'Kode lokasi terakhir diingat agar scan beberapa roll ke rak yang sama lebih cepat.') ?>
             <button class="btn btn-primary btn-block" type="submit"><?= icon('check') ?> Simpan</button>
         </form>
         <?php else: ?><p class="muted">Anda hanya dapat melihat data putaway.</p><?php endif; ?>
@@ -50,3 +50,5 @@
         <?php endif; ?>
     </section>
 </div>
+
+<script src="<?= e(asset('js/scan.js')) ?>" defer></script>

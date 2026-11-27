@@ -27,6 +27,12 @@ $pages = [
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+// REST API kanal online (kunci API, tanpa sesi).
+if (str_starts_with($path, '/api/v1/')) {
+    require __DIR__ . '/../app/routes/api.php';
+    exit;
+}
+
 // Aplikasi operasional.
 if ($path === '/app' || str_starts_with($path, '/app/')) {
     require __DIR__ . '/../app/routes/app.php';

@@ -90,6 +90,15 @@
         }, true);
     });
 
+    // Tombol salin (kunci API).
+    document.querySelectorAll('[data-copy]').forEach(function (b) {
+        b.addEventListener('click', function () {
+            var el = document.querySelector(b.getAttribute('data-copy'));
+            if (!el || !navigator.clipboard) return;
+            navigator.clipboard.writeText(el.textContent.trim()).then(function () { b.textContent = 'Tersalin'; });
+        });
+    });
+
     // Tab laporan aktif digulir ke dalam layar (mobile).
     var activeTab = document.querySelector('.report-tabs [aria-current]');
     if (activeTab) activeTab.scrollIntoView({ block: 'nearest', inline: 'center' });

@@ -34,13 +34,14 @@ final class Company
         'inventory.overview.view', 'inventory.ledger.view', 'inventory.rolls.view', 'inventory.reservations.view', 'inventory.opname.manage',
         'purchasing.requests.manage',
         'reports.sales.view', 'reports.inventory.view',
+        'inventory.forecast.view',
     ];
 
     /** Kasir: POS dan shift kasir. Void dan retur diproses Admin Cabang. */
     public const CASHIER_PERMISSIONS = [
         'overview.cabang.view',
         'products.catalog.view', 'products.variants.view',
-        'sales.pos.manage', 'sales.history.view', 'sales.orders.view', 'sales.returns.view',
+        'sales.pos.manage', 'sales.history.view', 'sales.orders.view', 'sales.returns.view', 'sales.sync.view',
         'finance.cash.manage',
         'customers.list.view',
     ];
