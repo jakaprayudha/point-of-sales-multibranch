@@ -20,12 +20,18 @@ foreach ($user['branches'] as $b) {
     <title><?= e($meta['title']) ?></title>
     <meta name="theme-color" content="#0F2433">
     <link rel="icon" href="/assets/img/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/assets/img/apple-touch-icon.png">
+    <link rel="manifest" href="/app/manifest.webmanifest">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Joinner">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap">
     <link rel="stylesheet" href="<?= e(asset('css/app.css')) ?>">
 </head>
 <body class="app-body">
+<div class="net-pill" id="net-pill" role="status" hidden>Offline — data bisa tidak terbaru</div>
 <a class="skip" href="#konten">Lewati ke konten</a>
 <div class="shell">
     <aside class="sidebar" id="sidebar" aria-label="Menu aplikasi">
@@ -113,6 +119,7 @@ foreach ($user['branches'] as $b) {
                     <span class="role-chip"><?= icon('shield') ?><?= e($roleName) ?></span>
                     <a class="menu-row" href="/app/account/password"><?= icon('lock') ?> Ganti password</a>
                     <a class="menu-row" href="/app/account/security"><?= icon('shield') ?> Login 2 langkah</a>
+                    <button type="button" class="menu-row" id="pwa-install" hidden><?= icon('download') ?> Pasang aplikasi</button>
                     <form method="post" action="/app/logout">
                         <?= csrf_field() ?>
                         <button type="submit" class="menu-row"><?= icon('logout') ?> Logout</button>

@@ -21,7 +21,7 @@ final class Journal
 {
     public const SOURCES = [
         'sale' => 'Penjualan', 'return' => 'Retur penjualan', 'deposit' => 'Uang muka pesanan', 'receipt' => 'Penerimaan piutang',
-        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'cash_diff' => 'Selisih kas',
+        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'expense' => 'Biaya operasional', 'cash_diff' => 'Selisih kas',
     ];
 
     private static function methodAccount(string $method): string
@@ -30,6 +30,7 @@ final class Journal
             'cash' => 'acct_cash',
             'tempo' => 'acct_receivable',
             'dp' => 'acct_customer_deposit',
+            Loyalty::METHOD => 'acct_loyalty',
             default => 'acct_bank',
         };
     }
@@ -58,7 +59,7 @@ final class Journal
         };
 
         // ---- Penjualan dan HPP
-        $sales = $q("SELECT s.id, s.sale_no, s.created_at, s.subtotal, s.discount_total, s.voucher_amount, s.change_amount, s.customer_name, b.code AS branch,
+        $sales = $q("SELECT s.id, s.sale_no, s.created_at, s.subtotal, s.discount_total, s.promo_total, s.voucher_amount, s.change_amount, s.customer_name, b.code AS branch,
                 (SELECT COALESCE(SUM(l.base_qty * l.unit_cost), 0) FROM sale_lines l WHERE l.sale_id = s.id AND l.unit_cost IS NOT NULL) AS cogs
             FROM sales s JOIN branches b ON b.id = s.branch_id WHERE s.company_id = ? AND s.status = 'completed' AND s.created_at >= ? AND s.created_at < ? AND s.branch_id IN ($in)",
             array_merge([$companyId], $b, $ids));
@@ -74,7 +75,7 @@ final class Journal
             foreach ($pay[(int) $s['id']] ?? [] as $m => $amt) {
                 $lines[] = [self::methodAccount($m), $m === 'cash' ? $amt - (float) $s['change_amount'] : $amt, 0.0];
             }
-            $lines[] = ['acct_sales_discount', (float) $s['discount_total'] + (float) $s['voucher_amount'], 0.0];
+            $lines[] = ['acct_sales_discount', (float) $s['discount_total'] + (float) $s['promo_total'] + (float) $s['voucher_amount'], 0.0];
             $lines[] = ['acct_sales', 0.0, (float) $s['subtotal']];
             $lines[] = ['acct_cogs', round((float) $s['cogs'], 2), 0.0];
             $lines[] = ['acct_inventory', 0.0, round((float) $s['cogs'], 2)];
@@ -157,6 +158,15 @@ final class Journal
                 $v > 0 ? [['acct_inventory_adjustment', $v, 0.0], ['acct_inventory', 0.0, $v]] : [['acct_inventory', -$v, 0.0], ['acct_inventory_adjustment', 0.0, -$v]]);
         }
 
+        // ---- Biaya operasional: Dr akun biaya (kode akun kategori), Cr Kas/Bank
+        foreach ($q("SELECT e.expense_no, e.expense_date, e.amount, e.method, e.description, c.name AS category, c.account_code, b.code AS branch
+            FROM expenses e JOIN expense_categories c ON c.id = e.category_id JOIN branches b ON b.id = e.branch_id
+            WHERE e.company_id = ? AND e.voided_at IS NULL AND e.expense_date BETWEEN ? AND ? AND e.branch_id IN ($in)", array_merge([$companyId, $from, $to], $ids)) as $e) {
+            $acct = $e['account_code'] ? 'raw:' . $e['account_code'] . ':' . $e['category'] : 'acct_expense';
+            $add($e['expense_date'] . ' 12:00:00', 'expense', $e['expense_no'], $e['branch'], $e['category'] . ': ' . $e['description'],
+                [[$acct, (float) $e['amount'], 0.0], [in_array($e['method'], ['drawer', 'cash'], true) ? 'acct_cash' : 'acct_bank', 0.0, (float) $e['amount']]]);
+        }
+
         // ---- Selisih kas shift
         foreach ($q("SELECT sh.id, sh.closed_at, sh.difference, b.code AS branch, u.name FROM cashier_shifts sh JOIN branches b ON b.id = sh.branch_id JOIN users u ON u.id = sh.user_id
             WHERE sh.company_id = ? AND sh.status = 'closed' AND sh.difference <> 0 AND sh.closed_at >= ? AND sh.closed_at < ? AND sh.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $sh) {
@@ -211,8 +221,10 @@ final class Journal
         foreach ($entries as $i => $e) {
             $no = sprintf('JV-%s-%04d', str_replace('-', '', $e['date']), $i + 1);
             foreach ($e['lines'] as [$acct, $d, $c]) {
-                $rows[] = ['date' => $e['date'], 'no' => $no, 'ref' => $e['ref'], 'branch' => $e['branch'], 'account' => $cfg[$acct] ?? $acct,
-                    'account_name' => Settings::ACCOUNTS[$acct] ?? $acct, 'debit' => round($d, 2), 'credit' => round($c, 2), 'memo' => $e['memo']];
+                // Akun langsung dari kategori biaya: "raw:KODE:NAMA".
+                [$code, $name] = str_starts_with($acct, 'raw:') ? array_slice(explode(':', $acct, 3), 1) : [$cfg[$acct] ?? $acct, Settings::ACCOUNTS[$acct] ?? $acct];
+                $rows[] = ['date' => $e['date'], 'no' => $no, 'ref' => $e['ref'], 'branch' => $e['branch'], 'account' => $code,
+                    'account_name' => $name, 'debit' => round($d, 2), 'credit' => round($c, 2), 'memo' => $e['memo']];
                 $dr += $d;
                 $cr += $c;
             }

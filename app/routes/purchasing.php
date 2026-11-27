@@ -220,7 +220,7 @@ if ($path === '/app/customers/list' || preg_match('#^/app/customers/list/(new|\d
             $deny($user, $module);
         }
         $errors = [];
-        $fields = ['code', 'name', 'type', 'group_id', 'phone', 'email', 'address', 'tax_id', 'credit_limit', 'payment_terms', 'note'];
+        $fields = ['code', 'name', 'type', 'group_id', 'phone', 'email', 'address', 'tax_id', 'credit_limit', 'payment_terms', 'note', 'birth_date'];
         $old = $customer ? array_map(fn ($v) => (string) $v, array_intersect_key($customer, array_flip($fields))) : array_fill_keys($fields, '') + ['type' => 'retail', 'credit_limit' => '0', 'payment_terms' => '0'];
         if ($customer) {
             $old['credit_limit'] = (string) (int) $customer['credit_limit'];
@@ -252,6 +252,19 @@ if ($path === '/app/customers/list' || preg_match('#^/app/customers/list/(new|\d
                 flash('success', $customer['is_active'] ? 'Pelanggan dinonaktifkan.' : 'Pelanggan diaktifkan.');
                 redirect("/app/customers/list/{$customer['id']}");
             }
+            if ($action === 'points' && $customer) {
+                try {
+                    if (!Auth::can('customers.loyalty.manage')) {
+                        throw new PosError('Anda tidak memiliki izin mengubah poin pelanggan.');
+                    }
+                    $bal = Loyalty::adjust($user, (int) $customer['id'], input('points'), input('points_note'));
+                    Audit::log('customers.points_adjusted', $companyId, (int) $user['id'], 'customer', (string) $customer['id'], ['points' => (int) input('points'), 'note' => input('points_note'), 'balance' => $bal]);
+                    flash('success', "Poin disesuaikan. Saldo sekarang $bal poin.");
+                } catch (PosError $ex) {
+                    flash('error', $ex->getMessage());
+                }
+                redirect("/app/customers/list/{$customer['id']}#poin");
+            }
             if ($action === 'receive' && $customer) {
                 try {
                     if (!$canReceive) {
@@ -267,9 +280,10 @@ if ($path === '/app/customers/list' || preg_match('#^/app/customers/list/(new|\d
             }
         }
         $history = $customer ? Customers::history($companyId, (int) $customer['id']) : [];
+        $loyalty = $customer && Loyalty::enabled($companyId) ? Loyalty::summary($companyId, $customer) + ['ledger' => Loyalty::ledger($companyId, (int) $customer['id'], 30), 'vouchers' => Loyalty::vouchersFor($companyId, (int) $customer['id'])] : null;
         $ar = $customer ? Finance::customerReceivables($companyId, (int) $customer['id']) : ['receivables' => [], 'receipts' => []];
         $module = $module + ['crumb' => $customer ? $customer['name'] : 'Pelanggan baru'];
-        $appPage('customer', $customer ? $customer['name'] : 'Pelanggan Baru', compact('user', 'module', 'customer', 'old', 'errors', 'groups', 'canManage', 'canReceive', 'history', 'ar'), $errors ? 422 : 200);
+        $appPage('customer', $customer ? $customer['name'] : 'Pelanggan Baru', compact('user', 'module', 'customer', 'old', 'errors', 'groups', 'canManage', 'canReceive', 'history', 'ar', 'loyalty'), $errors ? 422 : 200);
     }
     $filter = ['q' => trim((string) ($_GET['q'] ?? '')), 'type' => (string) ($_GET['type'] ?? ''), 'group' => (int) ($_GET['group'] ?? 0), 'status' => (string) ($_GET['status'] ?? '')];
     $customers = Customers::list($companyId, $filter);
@@ -370,6 +384,14 @@ if ($path === '/app/admin/pricing' || preg_match('#^/app/admin/pricing/(new|\d+)
             } elseif ($action === 'toggle_voucher') {
                 db()->prepare('UPDATE vouchers SET is_active = 1 - is_active WHERE id = ? AND company_id = ?')->execute([(int) input('id'), $companyId]);
                 flash('success', 'Status voucher diubah.');
+            } elseif ($action === 'promo') {
+                $id = Promotions::save($user, (int) input('id') ?: null, $_POST);
+                Audit::log('pricing.promo_saved', $companyId, (int) $user['id'], 'promotion', (string) $id, ['name' => input('name'), 'kind' => input('kind')]);
+                flash('success', 'Promo ' . input('name') . ' disimpan. Berlaku otomatis di POS.');
+            } elseif ($action === 'toggle_promo') {
+                db()->prepare('UPDATE promotions SET is_active = 1 - is_active, updated_at = ? WHERE id = ? AND company_id = ?')->execute([now(), (int) input('id'), $companyId]);
+                Audit::log('pricing.promo_toggled', $companyId, (int) $user['id'], 'promotion', input('id'));
+                flash('success', 'Status promo diubah.');
             } elseif ($action === 'toggle_list') {
                 db()->prepare('UPDATE price_lists SET is_active = 1 - is_active, updated_at = ? WHERE id = ? AND company_id = ?')->execute([now(), (int) input('id'), $companyId]);
                 Audit::log('pricing.list_toggled', $companyId, (int) $user['id'], 'price_list', input('id'));
@@ -378,14 +400,17 @@ if ($path === '/app/admin/pricing' || preg_match('#^/app/admin/pricing/(new|\d+)
         } catch (PosError $ex) {
             flash('error', $ex->getMessage());
         }
-        redirect('/app/admin/pricing' . (input('action') === 'voucher' || input('action') === 'toggle_voucher' ? '?tab=vouchers' : ''));
+        $back = ['voucher' => 'vouchers', 'toggle_voucher' => 'vouchers', 'promo' => 'promos', 'toggle_promo' => 'promos'][input('action')] ?? '';
+        redirect('/app/admin/pricing' . ($back ? "?tab=$back" : ''));
     }
-    $tab = ($_GET['tab'] ?? '') === 'vouchers' ? 'vouchers' : 'lists';
+    $tab = in_array($_GET['tab'] ?? '', ['vouchers', 'promos'], true) ? (string) $_GET['tab'] : 'lists';
+    $promos = $tab === 'promos' ? Promotions::all($companyId) : [];
+    $categories = Catalog::categoryOptions($companyId);
     $lists = Pricing::lists($companyId);
     $vouchers = Pricing::vouchers($companyId);
     $stmt = db()->prepare('SELECT a.action, a.meta, a.created_at, u.name AS user_name FROM audit_logs a LEFT JOIN users u ON u.id = a.user_id
         WHERE a.company_id = ? AND a.action IN (\'products.price_changed\', \'pricing.list_created\', \'pricing.list_updated\', \'pricing.list_toggled\') ORDER BY a.id DESC LIMIT 30');
     $stmt->execute([$companyId]);
     $priceHistory = $stmt->fetchAll();
-    $appPage('pricing', $module['label'], compact('user', 'module', 'tab', 'lists', 'vouchers', 'stores', 'groups', 'canManage', 'priceHistory'));
+    $appPage('pricing', $module['label'], compact('user', 'module', 'tab', 'lists', 'vouchers', 'stores', 'groups', 'canManage', 'priceHistory', 'promos', 'categories'));
 }

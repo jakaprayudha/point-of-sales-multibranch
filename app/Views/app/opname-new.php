@@ -38,7 +38,7 @@
     <button class="btn btn-primary" type="submit"><?= icon('check') ?> Mulai Opname</button>
 </form>
 <script src="<?= e(asset('js/doc-lines.js')) ?>" defer></script>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 document.querySelectorAll('[data-scope-pick]').forEach(function (r) {
     r.addEventListener('change', function () {
         document.querySelectorAll('[data-scope-only]').forEach(function (el) { el.hidden = el.dataset.scopeOnly !== r.value; });

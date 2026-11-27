@@ -15,6 +15,7 @@ final class Modules
         4 => 'Purchasing & Pricing',
         5 => 'HO Analytics & Controls',
         6 => 'Enterprise Expansion',
+        7 => 'Store Operations & Growth',
     ];
 
     /**
@@ -26,7 +27,10 @@ final class Modules
         'sales' => 'store',
         'customers' => 'store',
         'finance.cash' => 'store',
+        'finance.expenses' => 'both',
+        'finance.closing' => 'store',
         'reports.sales' => 'store',
+        'reports.staff' => 'store',
         'purchasing' => 'warehouse',
         'purchasing.requests' => 'both',
         'inventory' => 'both',
@@ -103,9 +107,12 @@ final class Modules
             'customers' => ['Customers', [
                 'list' => ['Customer List', 'users', 4, 'Data pelanggan.', ['Retail, grosir, dan reseller', 'Credit limit dan termin', 'Riwayat pembelian'], true],
                 'groups' => ['Customer Groups', 'layers', 4, 'Kelompok pelanggan dan price group.', ['Harga khusus per kelompok'], true],
+                'loyalty' => ['Loyalty', 'percent', 7, 'Poin, tingkatan member, dan voucher ulang tahun.', ['Poin dari belanja, ditukar sebagai pembayaran di POS', 'Tingkatan member berdasarkan belanja 12 bulan', 'Voucher ulang tahun otomatis', 'Poin kedaluwarsa'], true],
             ]],
             'finance' => ['Finance', [
                 'cash' => ['Cash Management', 'cash', 2, 'Shift kasir dan kas.', ['Buka dan tutup shift', 'Kas masuk dan keluar', 'Rekonsiliasi dan selisih kas'], true],
+                'expenses' => ['Expenses', 'cash', 7, 'Biaya operasional per lokasi.', ['Listrik, sewa, gaji harian, ongkir, perlengkapan', 'Kas keluar dari laci kasir mengurangi kas shift', 'Total per kategori dan masuk jurnal'], true],
+                'closing' => ['Daily Closing', 'check', 7, 'Laporan tutup harian per cabang.', ['Penjualan, metode bayar, retur, void, biaya', 'Kas laci semua shift: seharusnya vs dihitung', 'Kirim ke kantor pusat; HO melihat cabang yang belum tutup'], true],
                 'receivables' => ['Receivables', 'trend', 4, 'Ringkasan piutang pelanggan.', ['Piutang per pelanggan', 'Penerimaan pembayaran'], true],
                 'payables' => ['Payables', 'receipt', 4, 'Ringkasan hutang supplier.', ['Hutang per supplier', 'Jatuh tempo'], true],
                 'journal' => ['Accounting Export', 'files', 6, 'Jurnal otomatis untuk software akuntansi.', ['Penjualan, HPP, pembelian, kas, piutang, hutang, persediaan', 'Pemetaan kode akun', 'Ekspor XLSX/CSV untuk Accurate, Jurnal.id, Zahir'], true],
@@ -114,6 +121,7 @@ final class Modules
                 'sales' => ['Sales Reports', 'chart', 5, 'Laporan penjualan.', ['Detail dan ringkasan penjualan', 'Per cabang, kasir, produk, kategori, dan metode bayar', 'Retur, shift kasir, dan pelanggan', 'Ekspor XLSX, CSV, dan PDF'], true],
                 'inventory' => ['Inventory Reports', 'layers', 5, 'Laporan persediaan.', ['Stock on hand dan valuasi', 'Stok per roll dan batch, umur stok', 'Slow moving, dead stock, dan selisih opname', 'Transfer, pembelian, dan kinerja supplier'], true],
                 'margin' => ['Margin Reports', 'percent', 5, 'Laporan margin.', ['Gross margin per kategori, produk, cabang, dan hari', 'Cakupan HPP per baris penjualan'], true],
+                'staff' => ['Staff Performance', 'users', 7, 'Target dan komisi per kasir/sales.', ['Penjualan bersih per staf per bulan', 'Target bulanan dan proyeksi', 'Komisi dasar dan bonus target', 'Kasir dan sales melihat kinerjanya sendiri'], true],
                 'branches' => ['Branch Performance', 'branches', 5, 'Perbandingan kinerja cabang.', ['Penjualan, margin, dan target per cabang', 'Pertumbuhan dibanding periode sebelumnya', 'Ringkasan per wilayah'], true],
             ]],
             'admin' => ['Administration', [
@@ -122,6 +130,7 @@ final class Modules
                 'pricing' => ['Pricing & Promotions', 'percent', 4, 'Harga dan promosi.', ['Price list per cabang, pelanggan, atau periode', 'Diskon dan voucher', 'Histori perubahan harga'], true],
                 'approvals' => ['Approval Settings', 'shield', 5, 'Aturan dan kotak persetujuan.', ['Limit PO, void, diskon, dan koreksi stok', 'Persetujuan dua tingkat: lokasi → kantor pusat', 'Semua dokumen yang menunggu persetujuan'], true],
                 'audit' => ['Audit Trail', 'files', 5, 'Jejak aktivitas pengguna di perusahaan.', ['Filter pengguna, kategori, lokasi, dan periode', 'Detail perubahan setiap aksi', 'Ekspor CSV'], true],
+                'import' => ['Data Import', 'files', 7, 'Impor data awal dari Excel atau CSV.', ['Produk & varian, harga, stok awal roll/pcs', 'Pelanggan dan supplier', 'Pratinjau kesalahan per baris sebelum disimpan', 'Template siap isi'], true],
                 'integrations' => ['Integrations & API', 'swap', 6, 'Kanal e-commerce dan marketplace.', ['Kunci API untuk toko online', 'API stok, harga, dan pesanan', 'Impor pesanan marketplace dari CSV'], true],
                 'settings' => ['System Settings', 'grid', 1, 'Pengaturan sistem.', ['Profil perusahaan untuk struk', 'Awalan nomor dokumen', 'Presisi panjang dan satuan default', 'Batas hari retur'], true],
             ]],

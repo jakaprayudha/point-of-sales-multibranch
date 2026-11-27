@@ -21,3 +21,6 @@ poscsrf() { curl -s -c "$(jar $1)" -b "$(jar $1)" "$B/app/sales/pos" | sed -n 's
 key() { uuidgen | tr 'A-Z' 'a-z'; }
 co() { curl -s -c "$(jar $1)" -b "$(jar $1)" -H 'Content-Type: application/json' -H "X-CSRF-Token: $2" -d "$3" "$B/app/sales/pos/checkout"; }
 t() { printf '%-50s' "$1"; }
+# Portabel macOS (BSD) dan Linux (GNU, CI): ubah file di tempat, dan tanggal relatif ("-29 days", "+3 days").
+sedi() { if sed --version >/dev/null 2>&1; then sed -i "$@"; else sed -i '' "$@"; fi; }
+dshift() { php -r 'echo date("Y-m-d", strtotime($argv[1]));' -- "$1"; }

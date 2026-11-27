@@ -60,6 +60,9 @@ final class Receipt
         }
         $add($rule);
         $add(self::lr('Subtotal', Num::format($sale['subtotal']), $w));
+        foreach ($sale['promotions'] ?? [] as $pr) {
+            $add(self::lr(mb_strimwidth('Promo ' . $pr['name'], 0, $w - 12, '…'), '-' . Num::format($pr['amount']), $w));
+        }
         if ((float) $sale['discount_total']) {
             $add(self::lr('Diskon', '-' . Num::format($sale['discount_total']), $w));
         }
@@ -71,6 +74,14 @@ final class Receipt
             $add(self::lr(Pos::PAYMENT_LABELS[$p['method']] ?? $p['method'], Num::format($p['amount']), $w));
         }
         $add(self::lr('Kembali', Num::format($sale['change_amount']), $w));
+        if (!empty($sale['loyalty'])) {
+            $add($rule);
+            if ($sale['loyalty']['redeemed']) {
+                $add(self::lr('Poin ditukar', '-' . Num::format((string) $sale['loyalty']['redeemed']), $w));
+            }
+            $add(self::lr('Poin didapat', '+' . Num::format((string) $sale['loyalty']['earned']), $w));
+            $add(self::lr('Saldo poin', Num::format((string) $sale['loyalty']['balance']), $w));
+        }
         $add($rule);
         if ($cfg['receipt_footer'] !== '') {
             foreach (mb_str_split($cfg['receipt_footer'], $w) as $part) {

@@ -63,5 +63,16 @@ return [
         'enabled' => true,
         'dir' => '',
         'keep' => 14,    // jumlah file backup terakhir yang disimpan
+        // Salinan di luar server (S3-compatible: Cloudflare R2, AWS S3, Backblaze B2, Wasabi, MinIO). Kosongkan endpoint untuk menonaktifkan.
+        'offsite' => [
+            'endpoint' => '',          // mis. https://ACCOUNT_ID.r2.cloudflarestorage.com
+            'region' => 'auto',        // R2: auto; AWS: ap-southeast-1
+            'bucket' => '',
+            'key' => '',
+            'secret' => '',
+            'prefix' => 'joinner/',
+            'keep_days' => 30,
+            'encrypt_key' => '',       // frasa rahasia untuk enkripsi AES-256-GCM (simpan juga di tempat aman lain)
+        ],
     ],
 ];

@@ -1,5 +1,5 @@
 <?php
-/** @var ?array $customer @var array $old @var array $errors @var array $groups @var bool $canManage @var bool $canReceive @var array $history @var array $ar @var array $user */
+/** @var ?array $customer @var array $old @var array $errors @var array $groups @var bool $canManage @var bool $canReceive @var array $history @var array $ar @var array $user @var ?array $loyalty */
 $f = fn (string $k) => (string) ($old[$k] ?? '');
 $isHo = $user['scope'] === 'company';
 $outstanding = $customer ? $customer['outstanding'] : '0';
@@ -44,7 +44,10 @@ $outstanding = $customer ? $customer['outstanding'] : '0';
             <?= form_field('email', 'Email', 'email', $f('email'), $errors['email'] ?? null, ['maxlength' => 160]) ?>
         </div>
         <?= form_field('address', 'Alamat', 'text', $f('address'), $errors['address'] ?? null, ['maxlength' => 255]) ?>
+        <div class="field-row">
         <?= form_field('tax_id', 'NPWP (opsional)', 'text', $f('tax_id'), $errors['tax_id'] ?? null, ['maxlength' => 40]) ?>
+        <?= form_field('birth_date', 'Tanggal lahir (voucher ulang tahun)', 'date', $f('birth_date'), $errors['birth_date'] ?? null, ['max' => today()]) ?>
+        </div>
         <p class="form-section">Kredit</p>
         <div class="field-row">
             <?= form_field('credit_limit', 'Limit kredit (Rp)', 'text', $f('credit_limit'), $errors['credit_limit'] ?? null, $isHo ? ['inputmode' => 'numeric'] : ['readonly' => true], $isHo ? '0 = hanya tunai. Di atas 0 = boleh bayar tempo di POS.' : 'Diatur kantor pusat.') ?>
@@ -88,6 +91,38 @@ $outstanding = $customer ? $customer['outstanding'] : '0';
     </section>
     <?php endif; ?>
 </div>
+
+<?php if ($loyalty): ?>
+<section class="panel" id="poin">
+    <div class="panel-head"><h2>Loyalitas</h2><span class="badge info"><?= e($loyalty['tier']) ?><?= $loyalty['multiplier'] > 1 ? ' · poin ×' . e((string) $loyalty['multiplier']) : '' ?></span></div>
+    <div class="info-grid">
+        <div><small>Saldo poin</small><b><?= Num::format((string) $loyalty['points']) ?></b><em class="small muted">senilai <?= rp($loyalty['value']) ?></em></div>
+        <div><small>Belanja 12 bulan</small><b><?= rp($loyalty['spend']) ?></b></div>
+        <div><small>Tingkat berikutnya</small><b><?= $loyalty['next_tier'] ? e($loyalty['next_tier']) : '—' ?></b><?php if ($loyalty['next_tier']): ?><em class="small muted">kurang <?= rp($loyalty['to_next']) ?></em><?php endif; ?></div>
+        <div><small>Voucher aktif</small><b><?= $loyalty['vouchers'] ? e(implode(', ', array_column($loyalty['vouchers'], 'code'))) : '—' ?></b></div>
+    </div>
+    <div class="dash-cols even">
+        <div>
+        <?php if ($loyalty['ledger']): ?>
+        <div class="table-wrap"><table class="table compact">
+            <thead><tr><th>Tanggal</th><th>Jenis</th><th>Keterangan</th><th class="num">Poin</th></tr></thead>
+            <tbody><?php foreach ($loyalty['ledger'] as $l): ?><tr><td class="small nowrap"><?= e(format_datetime($l['created_at'])) ?></td><td class="small"><?= e(Loyalty::KINDS[$l['kind']] ?? $l['kind']) ?></td>
+                <td class="small"><?= $l['sale_id'] ? '<a class="mono" href="/app/sales/history/' . (int) $l['sale_id'] . '">' . e($l['sale_no']) . '</a> ' : '' ?><?= e((string) $l['note']) ?><?= $l['expires_on'] ? '<small class="block muted">berlaku s.d. ' . e(format_date($l['expires_on'])) . '</small>' : '' ?></td>
+                <td class="num <?= $l['points'] < 0 ? 'neg' : 'pos' ?>"><?= $l['points'] > 0 ? '+' : '' ?><?= Num::format((string) $l['points']) ?></td></tr><?php endforeach; ?></tbody>
+        </table></div>
+        <?php else: ?><p class="muted">Belum ada mutasi poin.</p><?php endif; ?>
+        </div>
+        <?php if (Auth::can('customers.loyalty.manage')): ?>
+        <form method="post" action="/app/customers/list/<?= (int) $customer['id'] ?>" class="stack-form" data-confirm="Sesuaikan poin <?= e($customer['name']) ?>?">
+            <?= csrf_field() ?><input type="hidden" name="action" value="points">
+            <?= form_field('points', 'Poin (+ bonus / − koreksi)', 'text', '', null, ['required' => true, 'inputmode' => 'numeric', 'maxlength' => 8, 'placeholder' => '100 atau -50']) ?>
+            <?= form_field('points_note', 'Alasan', 'text', '', null, ['required' => true, 'minlength' => 5, 'maxlength' => 255]) ?>
+            <button class="btn btn-ghost" type="submit">Simpan penyesuaian</button>
+        </form>
+        <?php endif; ?>
+    </div>
+</section>
+<?php endif; ?>
 
 <?php if ($history): ?>
 <section class="panel">

@@ -26,6 +26,14 @@ try {
         $n = Notifications::daily();
         $notes[] = "notifikasi $n";
     }
+    // Loyalitas: poin kedaluwarsa dan voucher ulang tahun per perusahaan aktif.
+    $exp = 0;
+    $bday = 0;
+    foreach (db()->query('SELECT id FROM companies WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+        $exp += Loyalty::expire((int) $cid);
+        $bday += Loyalty::birthdays((int) $cid);
+    }
+    $notes[] = "poin kedaluwarsa $exp, voucher ulang tahun $bday";
     if (class_exists('Snapshots')) {
         $s = Snapshots::rebuild();
         $notes[] = "ringkasan stok $s baris";
@@ -46,6 +54,10 @@ if (!isset($opt['no-backup']) && config('backup.enabled', true)) {
         $b = System::backup((int) config('backup.keep', 14));
         System::record('backup', 'ok', basename($b['file']) . ' · ' . number_format($b['bytes'] / 1048576, 1) . " MB · {$b['tables']} tabel · {$b['rows']} baris", $start);
         $say('Backup: ' . basename($b['file']));
+        if (Offsite::configured()) {
+            $o = System::offsite($b['file']);
+            $say('Offsite: ' . $o['key']);
+        }
     } catch (Throwable $ex) {
         System::record('backup', 'error', $ex->getMessage(), $start);
         fwrite(STDERR, 'Backup gagal: ' . $ex->getMessage() . "\n");

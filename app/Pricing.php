@@ -233,7 +233,7 @@ final class Pricing
      * @return array{voucher: array, amount: string}
      * @throws PosError bila voucher tidak berlaku
      */
-    public static function voucherDiscount(int $companyId, string $code, string $subtotal, bool $lock = false): array
+    public static function voucherDiscount(int $companyId, string $code, string $subtotal, bool $lock = false, ?int $customerId = null): array
     {
         $code = strtoupper(trim($code));
         $stmt = db()->prepare('SELECT * FROM vouchers WHERE company_id = ? AND code = ?' . ($lock ? ' FOR UPDATE' : ''));
@@ -245,6 +245,10 @@ final class Pricing
         }
         if (($v['starts_on'] && $v['starts_on'] > $today) || ($v['ends_on'] && $v['ends_on'] < $today)) {
             throw new PosError("Voucher $code tidak berlaku hari ini.");
+        }
+        // Voucher khusus pelanggan (mis. ulang tahun) hanya untuk pelanggan itu.
+        if (!empty($v['customer_id']) && (int) $v['customer_id'] !== (int) $customerId) {
+            throw new PosError("Voucher $code khusus untuk pelanggan tertentu. Pilih pelanggan pemilik voucher terlebih dahulu.");
         }
         if ($v['usage_limit'] !== null && (int) $v['used_count'] >= (int) $v['usage_limit']) {
             throw new PosError("Kuota voucher $code sudah habis.");

@@ -67,7 +67,7 @@ final class Pos
     public const CREDIT = 'tempo';
 
     /** Label untuk tampilan, termasuk uang muka pesanan dan tempo yang tidak termasuk metode kas. */
-    public const PAYMENT_LABELS = self::PAYMENT_METHODS + ['tempo' => 'Tempo (piutang)', 'dp' => 'Uang muka pesanan'];
+    public const PAYMENT_LABELS = self::PAYMENT_METHODS + ['tempo' => 'Tempo (piutang)', 'dp' => 'Uang muka pesanan', 'points' => 'Poin loyalitas'];
 
     /**
      * Batas diskon transaksi (persen dari subtotal): nilai terbesar dari peran pengguna, diatur di Users & Roles.
@@ -292,8 +292,14 @@ final class Pos
         $stmt->execute([$shift['id']]);
         $voids = (int) $stmt->fetchColumn();
 
-        $cashIn = bcsub(bcadd($cashIn, $dpCash, 2), $ret['cash'], 2);
+        // Biaya operasional yang dibayar dari laci kasir selama shift ini.
+        $stmt = db()->prepare('SELECT COALESCE(SUM(amount), 0) FROM expenses WHERE shift_id = ? AND voided_at IS NULL');
+        $stmt->execute([$shift['id']]);
+        $expenses = (string) $stmt->fetchColumn();
+
+        $cashIn = bcsub(bcsub(bcadd($cashIn, $dpCash, 2), $ret['cash'], 2), $expenses, 2);
         return [
+            'expenses' => $expenses,
             'trx' => (int) $sum['trx'],
             'sales' => $sum['sales'],
             'by_method' => $byMethod,
@@ -499,6 +505,14 @@ final class Pos
 
             // ---- Total, diskon, dan pembayaran.
             $subtotal = array_reduce($lines, fn ($c, $l) => bcadd($c, $l['total'], 2), '0');
+            // Promo otomatis (tidak untuk transaksi offline: kasir tidak dapat melihatnya saat offline).
+            // Transaksi offline: promo dihitung pada waktu transaksi di perangkat, hanya bila kasir memakainya.
+            $usePromo = $offlineNo === null ? ($input['promotions'] ?? true) !== false : ($input['promotions'] ?? false) === true;
+            $promo = $usePromo
+                ? Promotions::apply($companyId, $branchId, array_map(fn ($l) => ['product_id' => $l['variant']['product_id'] ?? 0, 'category_id' => $l['variant']['category_id'] ?? 0,
+                    'category_parent' => $l['variant']['category_parent'] ?? 0, 'base' => $l['base'], 'total' => $l['total']], $lines), $offlineAt !== null ? strtotime($offlineAt) : null)
+                : ['total' => '0', 'applied' => []];
+            $promoTotal = $promo['total'];
             $discount = Num::parse((string) ($input['discount'] ?? '0'), 2) ?? throw new PosError('Diskon tidak valid.');
             $limitPct = self::discountLimit($user);
             $maxDiscount = Num::round(bcdiv(bcmul($subtotal, (string) $limitPct, 4), '100', 4), 0);
@@ -510,11 +524,11 @@ final class Pos
             $voucherAmount = '0';
             $voucherCode = trim((string) ($input['voucher_code'] ?? ''));
             if ($voucherCode !== '') {
-                $vd = Pricing::voucherDiscount($companyId, $voucherCode, bcsub($subtotal, $discount, 2), true);
+                $vd = Pricing::voucherDiscount($companyId, $voucherCode, bcsub(bcsub($subtotal, $promoTotal, 2), $discount, 2), true, $cust ? (int) $cust['id'] : null);
                 $voucher = $vd['voucher'];
                 $voucherAmount = $vd['amount'];
             }
-            $total = bcsub(bcsub($subtotal, $discount, 2), $voucherAmount, 2);
+            $total = bcsub(bcsub(bcsub($subtotal, $promoTotal, 2), $discount, 2), $voucherAmount, 2);
             if (bccomp($total, '0', 2) < 0) {
                 throw new PosError('Diskon melebihi subtotal.');
             }
@@ -528,6 +542,7 @@ final class Pos
             $paid = '0';
             $cash = '0';
             $credit = '0';
+            $pointsAmount = '0';
             // Uang muka pesanan dihitung sebagai bagian pembayaran (bukan kas baru di shift ini).
             if (bccomp($dp, '0', 2) > 0) {
                 $payments[] = ['method' => 'dp', 'amount' => $dp, 'reference' => $order['order_no']];
@@ -536,8 +551,14 @@ final class Pos
             foreach ($paymentsIn as $p) {
                 $method = (string) ($p['method'] ?? '');
                 $amount = Num::parse((string) ($p['amount'] ?? ''), 2);
-                if ((!isset(self::PAYMENT_METHODS[$method]) && $method !== self::CREDIT) || $amount === null || Num::isZero($amount)) {
+                if ((!isset(self::PAYMENT_METHODS[$method]) && $method !== self::CREDIT && $method !== Loyalty::METHOD) || $amount === null || Num::isZero($amount)) {
                     throw new PosError('Pembayaran tidak valid.');
+                }
+                if ($method === Loyalty::METHOD) {
+                    if (!$cust) {
+                        throw new PosError('Penukaran poin hanya untuk pelanggan terdaftar.');
+                    }
+                    $pointsAmount = bcadd($pointsAmount, $amount, 2);
                 }
                 if ($method === self::CREDIT) {
                     if (!$cust) {
@@ -570,6 +591,13 @@ final class Pos
             if (bccomp($change, $cash, 2) > 0) {
                 throw new PosError('Pembayaran non-tunai melebihi total belanja.');
             }
+            $pointsUsed = bccomp($pointsAmount, '0', 2) > 0 ? Loyalty::pointsFor($companyId, (int) $cust['id'], $pointsAmount) : 0;
+            foreach ($payments as &$p) {
+                if ($p['method'] === Loyalty::METHOD) {
+                    $p['reference'] = $pointsUsed . ' poin';
+                }
+            }
+            unset($p);
 
             // ---- Simpan penjualan.
             $now = now();
@@ -583,12 +611,16 @@ final class Pos
                 }
             }
             $saleNo = self::nextNumber($companyId, 'INV', $branch['code']);
-            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, order_id, sale_no, idempotency_key, offline_no, offline_at, customer_name, customer_id, subtotal, discount_total,
+            $pdo->prepare('INSERT INTO sales (company_id, branch_id, shift_id, order_id, sale_no, idempotency_key, offline_no, offline_at, customer_name, customer_id, subtotal, discount_total, promo_total,
                     voucher_code, voucher_amount, total, paid_total, change_amount, status, cashier_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
-                ->execute([$companyId, $branchId, $shift['id'], $order ? $order['id'] : null, $saleNo, $key, $offlineNo, $offlineAt, $customer ?: null, $cust ? $cust['id'] : null, $subtotal, $discount,
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'completed\', ?, ?)')
+                ->execute([$companyId, $branchId, $shift['id'], $order ? $order['id'] : null, $saleNo, $key, $offlineNo, $offlineAt, $customer ?: null, $cust ? $cust['id'] : null, $subtotal, $discount, $promoTotal,
                     $voucher ? $voucher['code'] : null, $voucherAmount, $total, $paid, $change, $user['id'], $now]);
             $saleId = (int) $pdo->lastInsertId();
+            $insPromo = $pdo->prepare('INSERT INTO sale_promotions (sale_id, promotion_id, name, amount) VALUES (?, ?, ?, ?)');
+            foreach ($promo['applied'] as $a) {
+                $insPromo->execute([$saleId, $a['id'], $a['name'], $a['amount']]);
+            }
             if ($voucher) {
                 $pdo->prepare('UPDATE vouchers SET used_count = used_count + 1 WHERE id = ?')->execute([$voucher['id']]);
             }
@@ -654,8 +686,9 @@ final class Pos
                     $pdo->prepare('UPDATE payment_intents SET sale_id = ? WHERE id = ? AND sale_id IS NULL')->execute([$saleId, $p['intent']['id']]);
                 }
             }
+            $earned = $cust ? Loyalty::onSale($companyId, $cust, $saleId, $saleNo, $total, $pointsUsed, $pointsAmount, (int) $user['id']) : 0;
             $pdo->commit();
-            return ['sale_id' => $saleId, 'sale_no' => $saleNo, 'total' => $total, 'change' => $change, 'duplicate' => false];
+            return ['sale_id' => $saleId, 'sale_no' => $saleNo, 'total' => $total, 'change' => $change, 'duplicate' => false, 'points_earned' => $earned, 'promotions' => $promo['applied']];
         } catch (PDOException $ex) {
             $pdo->rollBack();
             // Permintaan yang sama terkirim dua kali bersamaan: kembalikan penjualan yang sudah tersimpan.
@@ -778,10 +811,29 @@ final class Pos
         return $out;
     }
 
+    /** Promo otomatis untuk isi keranjang (harga dihitung ulang di server seperti saat checkout). */
+    public static function promoPreview(int $companyId, int $branchId, ?int $groupId, array $in): array
+    {
+        $lines = [];
+        foreach ($in as $l) {
+            $v = is_array($l) ? self::lockVariant($companyId, (int) ($l['v'] ?? 0)) : false;
+            $base = is_array($l) ? Num::parse((string) ($l['q'] ?? ''), 3) : null;
+            if (!$v || $base === null || Num::isZero($base)) {
+                continue;
+            }
+            $price = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $v['id']), $base)['price'];
+            $lines[] = ['product_id' => $v['product_id'], 'category_id' => $v['category_id'], 'category_parent' => $v['category_parent'], 'base' => $base,
+                'total' => Num::round(bcmul($price, $base, 6), 0)];
+        }
+        $r = $lines ? Promotions::apply($companyId, $branchId, $lines) : ['total' => '0', 'applied' => []];
+        return ['total' => (int) $r['total'], 'applied' => array_map(fn ($a) => ['name' => $a['name'], 'amount' => (int) $a['amount']], $r['applied'])];
+    }
+
     private static function lockVariant(int $companyId, int $variantId): array|false
     {
-        $stmt = db()->prepare('SELECT v.id, v.sku, v.color_name, v.pattern, v.price, v.cost_price, p.name AS product_name, p.sell_mode
-            FROM product_variants v JOIN products p ON p.id = v.product_id
+        $stmt = db()->prepare('SELECT v.id, v.sku, v.color_name, v.pattern, v.price, v.cost_price, p.name AS product_name, p.sell_mode,
+                p.id AS product_id, p.category_id, c.parent_id AS category_parent
+            FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN product_categories c ON c.id = p.category_id
             WHERE v.id = ? AND v.company_id = ? AND v.is_active = 1 AND p.is_active = 1');
         $stmt->execute([$variantId, $companyId]);
         return $stmt->fetch();
@@ -817,6 +869,18 @@ final class Pos
         $stmt = db()->prepare('SELECT id, return_no, refund_amount, refund_method, item_condition, created_at FROM sales_returns WHERE sale_id = ? ORDER BY id');
         $stmt->execute([$saleId]);
         $sale['returns'] = $stmt->fetchAll();
+        $stmt = db()->prepare('SELECT name, amount FROM sale_promotions WHERE sale_id = ? ORDER BY id');
+        $stmt->execute([$saleId]);
+        $sale['promotions'] = $stmt->fetchAll();
+        // Poin loyalitas transaksi ini dan saldo pelanggan (untuk struk).
+        $sale['loyalty'] = null;
+        if ($sale['customer_id']) {
+            $stmt = db()->prepare("SELECT COALESCE(SUM(CASE WHEN l.kind = 'earn' THEN l.points END), 0) AS earned, COALESCE(-SUM(CASE WHEN l.kind = 'redeem' THEN l.points END), 0) AS redeemed,
+                    (SELECT points_balance FROM customers WHERE id = ?) AS balance, COUNT(*) AS n FROM loyalty_ledger l WHERE l.sale_id = ?");
+            $stmt->execute([$sale['customer_id'], $saleId]);
+            $lo = $stmt->fetch();
+            $sale['loyalty'] = (int) $lo['n'] > 0 ? ['earned' => (int) $lo['earned'], 'redeemed' => (int) $lo['redeemed'], 'balance' => (int) $lo['balance']] : null;
+        }
         $stmt = db()->prepare('SELECT a.sale_line_id, a.length, r.roll_code FROM sale_line_rolls a JOIN rolls r ON r.id = a.roll_id
             JOIN sale_lines l ON l.id = a.sale_line_id WHERE l.sale_id = ? ORDER BY r.roll_code');
         $stmt->execute([$saleId]);

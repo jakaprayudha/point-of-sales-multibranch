@@ -44,7 +44,7 @@
      data-qris="<?= Payments::enabled() ? Payments::provider() : '' ?>"
      data-branch-id="<?= (int) $branch['id'] ?>" data-branch-code="<?= e($branch['code']) ?>" data-user-id="<?= (int) $user['id'] ?>"
      data-discount-limit="<?= $discountLimit ?>"
-     data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS + [Pos::CREDIT => 'Tempo'], JSON_UNESCAPED_UNICODE)) ?>'>
+     data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS + [Pos::CREDIT => 'Tempo'] + (Loyalty::enabled((int) $user['company_id']) ? [Loyalty::METHOD => 'Poin'] : []), JSON_UNESCAPED_UNICODE)) ?>'>
 
     <header class="pos-bar">
         <div class="pos-where"><span class="ico-tile sm store"><?= icon('store') ?></span>
@@ -127,6 +127,7 @@
             <dl class="sum">
                 <div><dt>Subtotal</dt><dd id="sum-subtotal">Rp 0</dd></div>
                 <div><dt>Diskon</dt><dd id="sum-discount">Rp 0</dd></div>
+                <div id="sum-promo-row" hidden><dt id="sum-promo-label">Promo</dt><dd id="sum-promo">Rp 0</dd></div>
                 <div id="sum-voucher-row" hidden><dt id="sum-voucher-label">Voucher</dt><dd id="sum-voucher">Rp 0</dd></div>
                 <div class="sum-total"><dt>Total</dt><dd id="sum-total">Rp 0</dd></div>
             </dl>

@@ -41,7 +41,7 @@ t "12. daftar / detail / cetak retur";    echo "$(get r /app/sales/returns) $(ge
 
 echo "== PESANAN =="
 CHP=$(q "SELECT id FROM product_variants WHERE sku='ST-301-CHP'")
-J=$(curl -s -c "$(jar r)" -b "$(jar r)" -H 'Content-Type: application/json' -H "X-CSRF-Token: $C" -d "{\"customer_name\":\"Bu Ani\",\"customer_phone\":\"0812345678\",\"due_date\":\"$(date -v+3d +%Y-%m-%d)\",\"dp_amount\":\"50.000\",\"dp_method\":\"cash\",\"lines\":[{\"variant_id\":$CHP,\"uom\":\"m\",\"qty\":\"10\"},{\"variant_id\":$BTK,\"uom\":\"pcs\",\"qty\":\"20\"}]}" "$B/app/sales/orders/new")
+J=$(curl -s -c "$(jar r)" -b "$(jar r)" -H 'Content-Type: application/json' -H "X-CSRF-Token: $C" -d "{\"customer_name\":\"Bu Ani\",\"customer_phone\":\"0812345678\",\"due_date\":\"$(dshift "+3 days")\",\"dp_amount\":\"50.000\",\"dp_method\":\"cash\",\"lines\":[{\"variant_id\":$CHP,\"uom\":\"m\",\"qty\":\"10\"},{\"variant_id\":$BTK,\"uom\":\"pcs\",\"qty\":\"20\"}]}" "$B/app/sales/orders/new")
 t "13. buat pesanan (10 m + 20 pcs, DP 50rb)"; echo "$J"
 O1=$(q "SELECT MAX(id) FROM sales_orders")
 t "    reservasi";                         q "SELECT GROUP_CONCAT(CONCAT(IFNULL(roll_id,'pcs'),'=',qty)) FROM stock_reservations WHERE order_id=$O1"

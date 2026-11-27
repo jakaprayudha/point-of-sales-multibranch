@@ -172,3 +172,31 @@ function json_input(): array
     $data = json_decode((string) file_get_contents('php://input'), true);
     return is_array($data) ? $data : [];
 }
+
+/** Nonce CSP per permintaan untuk <script> inline. */
+function csp_nonce(): string
+{
+    static $nonce = null;
+    return $nonce ??= rtrim(strtr(base64_encode(random_bytes(16)), '+/', '-_'), '=');
+}
+
+/**
+ * Header keamanan untuk semua respons: CSP (skrip hanya dari server sendiri atau ber-nonce, tanpa plugin/objek),
+ * nosniff, kebijakan referrer, izin perangkat (kamera untuk pemindai barcode), dan HSTS saat HTTPS.
+ */
+function security_headers(): void
+{
+    if (headers_sent()) {
+        return;
+    }
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-" . csp_nonce() . "'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        . "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; "
+        . "frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none'");
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: strict-origin-when-cross-origin');
+    header('Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+    header('Cross-Origin-Opener-Policy: same-origin');
+    if (is_https()) {
+        header('Strict-Transport-Security: max-age=31536000');
+    }
+}

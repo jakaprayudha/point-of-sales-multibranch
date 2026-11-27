@@ -34,6 +34,7 @@
 </head>
 <body>
 <?= $content ?>
-<script>window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script>
+<script nonce="<?= csp_nonce() ?>">window.addEventListener('load', function () { setTimeout(function () { window.print(); }, 300); });</script>
+<script src="<?= e(asset('js/print.js')) ?>" defer></script>
 </body>
 </html>

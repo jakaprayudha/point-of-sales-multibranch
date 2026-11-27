@@ -44,7 +44,7 @@ q "UPDATE branches SET region='DKI Jakarta' WHERE code='JKT-01'"; q "DELETE FROM
 grep -q "Target penjualan bulanan" $W/out.html && ok "form target (HO)" || bad "form target"
 
 echo "== Laporan: angka cocok dengan database"
-FROM=$(date -v-29d +%Y-%m-%d); TO=$(date +%Y-%m-%d)
+FROM=$(dshift "-29 days"); TO=$(date +%Y-%m-%d)
 get h "/app/reports/sales?tab=summary&from=$FROM&to=$TO&export=csv" >/dev/null
 csvnet=$(grep '^TOTAL' $W/out.html | awk -F, '{print $5}')
 dbnet=$(q "SELECT ROUND(SUM(total)) FROM sales WHERE status='completed' AND created_at >= '$FROM' AND created_at < DATE_ADD('$TO', INTERVAL 1 DAY)")

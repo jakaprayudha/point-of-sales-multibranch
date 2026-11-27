@@ -1,0 +1,76 @@
+# Uji otomatis setiap push dan pull request: lint PHP, lalu seluruh uji end-to-end (tests/run.sh) pada MySQL 8.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      TZ: Asia/Jakarta
+      TEST_MYSQL_ARGS: -h127.0.0.1 -P3306 -uroot -proot
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          TZ: Asia/Jakarta
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h127.0.0.1 -proot"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: pdo_mysql, bcmath, mbstring, zip, gd, zlib, fileinfo, openssl
+          ini-values: date.timezone=Asia/Jakarta, memory_limit=512M
+          coverage: none
+
+      - name: Lint PHP
+        run: find app database public_html tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Konfigurasi uji
+        run: |
+          cat > config/config.test.php <<'PHP'
+          <?php
+          return [
+              'base_url' => 'http://localhost:8099',
+              'debug' => true,
+              'db' => ['dsn' => 'mysql:host=127.0.0.1;port=3306;dbname=joinner_pos_test;charset=utf8mb4', 'user' => 'root', 'pass' => 'root'],
+              'contact' => ['company' => '', 'email' => '', 'phone' => '', 'whatsapp' => '', 'address' => ''],
+              'mail' => ['driver' => 'log', 'from_address' => 'no-reply@joinnerpos.test', 'from_name' => 'Joinner POS',
+                  'smtp' => ['host' => '', 'port' => 587, 'encryption' => 'tls', 'username' => '', 'password' => '']],
+              'sales_email' => '',
+              'app_key' => 'ci-app-key-0123456789abcdef0123456789abcdef',
+              'setup_key' => 'CI-SETUP-KEY',
+              'upload_dir' => __DIR__ . '/../storage/uploads-test',
+              'backup' => ['dir' => __DIR__ . '/../storage/backups-test', 'keep' => 3],
+              'payment' => ['qris' => ['provider' => 'fake', 'server_key' => 'SB-Mid-server-UJI-123']],
+          ];
+          PHP
+          mkdir -p storage/sessions storage/logs storage/cache storage/uploads storage/backups
+
+      - name: Uji end-to-end
+        run: tests/run.sh
+
+      - name: Simpan hasil uji
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: |
+            tests/.work/*.out
+            tests/.work/server.log
+            storage/logs/*.log
+          retention-days: 7

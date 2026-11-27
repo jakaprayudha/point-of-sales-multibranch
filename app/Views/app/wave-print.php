@@ -1,5 +1,5 @@
 <?php /** @var array $wave @var array $user */ ?>
-<div class="actions"><button type="button" onclick="window.print()">Cetak</button><a href="javascript:window.close()">Tutup</a></div>
+<div class="actions"><button type="button" data-print>Cetak</button><a href="#" data-close>Tutup</a></div>
 <div class="sheet">
     <div class="doc-head">
         <div><h1>WAVE PICKING LIST</h1><p class="muted"><?= e($user['company_name']) ?> · <?= e($user['branch']['name']) ?></p></div>

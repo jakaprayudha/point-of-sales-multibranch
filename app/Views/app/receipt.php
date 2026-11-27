@@ -25,6 +25,7 @@
     <?php endforeach; ?>
     <hr>
     <div class="row"><span>Subtotal</span><span><?= Num::format($sale['subtotal']) ?></span></div>
+    <?php foreach ($sale['promotions'] ?? [] as $pr): ?><div class="row"><span>Promo <?= e($pr['name']) ?></span><span>-<?= Num::format($pr['amount']) ?></span></div><?php endforeach; ?>
     <?php if ((float) $sale['discount_total']): ?><div class="row"><span>Diskon</span><span>-<?= Num::format($sale['discount_total']) ?></span></div><?php endif; ?>
     <?php if ((float) ($sale['voucher_amount'] ?? 0)): ?><div class="row"><span>Voucher <?= e($sale['voucher_code']) ?></span><span>-<?= Num::format($sale['voucher_amount']) ?></span></div><?php endif; ?>
     <div class="row total"><span>TOTAL</span><span><?= Num::format($sale['total']) ?></span></div>
@@ -33,13 +34,19 @@
     <div class="row"><span><?= e(Pos::PAYMENT_LABELS[$p['method']] ?? $p['method']) ?></span><span><?= Num::format($p['amount']) ?></span></div>
     <?php endforeach; ?>
     <div class="row"><span>Kembali</span><span><?= Num::format($sale['change_amount']) ?></span></div>
+    <?php if (!empty($sale['loyalty'])): $lo = $sale['loyalty']; ?>
+    <hr>
+    <?php if ($lo['redeemed']): ?><div class="row"><span>Poin ditukar</span><span>-<?= Num::format((string) $lo['redeemed']) ?></span></div><?php endif; ?>
+    <div class="row"><span>Poin didapat</span><span>+<?= Num::format((string) $lo['earned']) ?></span></div>
+    <div class="row"><span>Saldo poin</span><span><?= Num::format((string) $lo['balance']) ?></span></div>
+    <?php endif; ?>
     <hr>
     <?php if ($cfg['receipt_footer'] !== ''): ?><p class="center"><?= e($cfg['receipt_footer']) ?></p><?php endif; ?>
     <p class="center muted">Kain yang sudah dipotong mengikuti kebijakan retur toko.</p>
 </div>
 <?php if (empty($public)): ?>
 <div class="actions">
-    <button type="button" onclick="window.print()">Cetak</button>
+    <button type="button" data-print>Cetak</button>
     <button type="button" id="bt-print" data-url="/app/sales/receipt/<?= (int) $sale['id'] ?>/escpos">Printer Bluetooth</button>
     <a href="/app/sales/history/<?= (int) $sale['id'] ?>">Detail</a>
 </div>

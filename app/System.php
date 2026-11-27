@@ -68,9 +68,11 @@ final class System
         $add('Folder', 'Ruang disk tersisa', $free === false ? null : $free > 500 * 1048576, $free === false ? 'tidak diketahui' : number_format($free / 1073741824, 1, ',', '.') . ' GB', 'Sisakan minimal 500 MB untuk backup dan log.');
         $mail = (string) config('mail.driver', 'log');
         $add('Email', 'Pengiriman email', $mail === 'log' ? null : true, $mail, 'Atur SMTP agar reset password dan notifikasi terkirim.');
+        $add('Backup', 'Salinan offsite (S3/R2)', Offsite::configured() ? true : null, Offsite::describe(),
+            'Atur backup.offsite di config.php agar backup juga tersimpan di luar server (mis. Cloudflare R2 atau AWS S3).');
         foreach (self::runs() as $r) {
             $age = (time() - strtotime($r['last_run_at'])) / 3600;
-            $add('Terjadwal', $r['task'] === 'backup' ? 'Backup database' : 'Cron harian', $r['status'] === 'ok' && $age < 30 ? true : ($r['status'] === 'ok' ? null : false),
+            $add('Terjadwal', ['backup' => 'Backup database', 'offsite' => 'Backup offsite'][$r['task']] ?? 'Cron harian', $r['status'] === 'ok' && $age < 30 ? true : ($r['status'] === 'ok' ? null : false),
                 format_datetime($r['last_run_at']) . ' · ' . $r['status'] . ($r['message'] ? ' · ' . mb_strimwidth($r['message'], 0, 140, '…') : ''), $age >= 30 ? 'Lebih dari 30 jam yang lalu: periksa cron hosting.' : '');
         }
         if (!self::runs()) {
@@ -99,6 +101,20 @@ final class System
         db()->prepare('INSERT INTO system_runs (task, last_run_at, status, message, duration_ms) VALUES (?, ?, ?, ?, ?)
             ON DUPLICATE KEY UPDATE last_run_at = VALUES(last_run_at), status = VALUES(status), message = VALUES(message), duration_ms = VALUES(duration_ms)')
             ->execute([$task, date('Y-m-d H:i:s'), $status, mb_substr($message, 0, 500), (int) round((microtime(true) - $start) * 1000)]);
+    }
+
+    /** Kirim backup ke penyimpanan offsite dan catat hasilnya (task "offsite"). */
+    public static function offsite(string $file): array
+    {
+        $start = microtime(true);
+        try {
+            $r = Offsite::push($file);
+            self::record('offsite', 'ok', $r['key'] . ' · ' . number_format($r['bytes'] / 1048576, 1) . ' MB' . ($r['encrypted'] ? ' · terenkripsi' : '') . ($r['pruned'] ? " · {$r['pruned']} salinan lama dihapus" : ''), $start);
+            return $r;
+        } catch (Throwable $ex) {
+            self::record('offsite', 'error', $ex->getMessage(), $start);
+            throw $ex;
+        }
     }
 
     // ================================================================== Backup

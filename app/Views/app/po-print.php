@@ -25,4 +25,4 @@
     <p class="muted" style="margin-top:8px">Kain dikirim dalam roll; mohon cantumkan panjang aktual setiap roll dan nomor batch pada surat jalan.</p>
     <div class="signs"><div><small>Dibuat</small></div><div><small>Disetujui</small></div><div><small>Supplier</small></div></div>
 </div>
-<div class="actions"><button type="button" onclick="window.print()">Cetak</button><a href="/app/purchasing/orders/<?= (int) $po['id'] ?>">Kembali</a></div>
+<div class="actions"><button type="button" data-print>Cetak</button><a href="/app/purchasing/orders/<?= (int) $po['id'] ?>">Kembali</a></div>

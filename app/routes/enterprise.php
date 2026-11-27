@@ -309,3 +309,234 @@ if ($path === '/app/purchasing/returns' || preg_match('#^/app/purchasing/returns
     $returns = Purchasing::returns($companyId, $user['scope'] === 'company' && !$user['branch'] ? null : $scope);
     $appPage('purchase-returns', $module['label'], compact('user', 'module', 'returns', 'canManage'));
 }
+
+// ---------------------------------------------------------------- Expenses (biaya operasional)
+if ($path === '/app/finance/expenses') {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('finance', 'expenses');
+    if ($method === 'POST') {
+        try {
+            if (!$canManage) {
+                throw new PosError('Anda tidak memiliki izin mencatat biaya.');
+            }
+            $action = input('action');
+            if ($action === 'create') {
+                if ($user['branch'] === null) {
+                    throw new PosError('Pilih lokasi di topbar untuk mencatat biaya.');
+                }
+                $r = Expenses::create($user, Company::findBranch($companyId, (int) $user['branch']['id']), $_POST);
+                Audit::log('finance.expense_created', $companyId, (int) $user['id'], 'expense', (string) $r['id'], ['expense_no' => $r['expense_no'], 'amount' => input('amount')]);
+                flash('success', "Biaya {$r['expense_no']} dicatat.");
+            } elseif ($action === 'void') {
+                $e = Expenses::void($user, (int) input('id'), input('reason'));
+                Audit::log('finance.expense_voided', $companyId, (int) $user['id'], 'expense', (string) $e['id'], ['expense_no' => $e['expense_no'], 'reason' => input('reason')]);
+                flash('success', "Biaya {$e['expense_no']} dibatalkan.");
+            } elseif ($action === 'category') {
+                if ($user['scope'] !== 'company') {
+                    throw new PosError('Kategori biaya diatur kantor pusat.');
+                }
+                $name = trim(input('name'));
+                $code = trim(input('account_code'));
+                if ($name === '' || mb_strlen($name) > 80 || ($code !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9.\-]{0,19}$/D', $code))) {
+                    throw new PosError('Nama kategori 1–80 karakter; kode akun huruf/angka/titik/tanda hubung.');
+                }
+                db()->prepare('INSERT INTO expense_categories (company_id, name, account_code, is_active, created_at) VALUES (?, ?, ?, 1, ?)
+                    ON DUPLICATE KEY UPDATE account_code = VALUES(account_code), is_active = 1')->execute([$companyId, $name, $code ?: null, now()]);
+                flash('success', "Kategori $name disimpan.");
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/finance/expenses?' . http_build_query(array_filter(['range' => $_GET['range'] ?? null, 'from' => $_GET['from'] ?? null, 'to' => $_GET['to'] ?? null])));
+    }
+    $f = Reports::filter($_GET, $user, $scope);
+    $data_ = Expenses::list($companyId, $f['branches'], $f['from'], $f['to']);
+    $categories = Expenses::categories($companyId);
+    $shift = $user['branch'] ? Pos::openShift($user, (int) $user['branch']['id']) : null;
+    $appPage('expenses', $module['label'], ['user' => $user, 'module' => $module, 'f' => $f, 'list' => $data_, 'categories' => $categories, 'canManage' => $canManage, 'shift' => $shift]);
+}
+
+// ---------------------------------------------------------------- Daily Closing (laporan tutup harian)
+if ($path === '/app/finance/closing') {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('finance', 'closing');
+    $date = preg_match('/^\d{4}-\d{2}-\d{2}$/D', (string) ($_REQUEST['date'] ?? '')) ? (string) $_REQUEST['date'] : today();
+    $date = min($date, today());
+    $branchId = $user['branch'] ? (int) $user['branch']['id'] : (int) ($_GET['branch'] ?? 0);
+    $stores = array_filter($user['branches'], fn ($b) => Company::kind($b['type']) === 'store');
+    if ($branchId && !isset($stores[$branchId])) {
+        $branchId = 0;
+    }
+    if ($method === 'POST') {
+        try {
+            if (!$canManage || !$branchId) {
+                throw new PosError('Pilih cabang dan pastikan Anda memiliki izin mengirim laporan tutup.');
+            }
+            Closing::submit($user, Company::findBranch($companyId, $branchId), $date, input('note'));
+            $cid = (int) db()->lastInsertId();
+            Audit::log('finance.closing_submitted', $companyId, (int) $user['id'], 'closing', (string) $cid, ['date' => $date, 'branch_id' => $branchId]);
+            flash('success', 'Laporan tutup ' . format_date($date) . ' dikirim ke kantor pusat.');
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/finance/closing?date=' . $date . ($user['branch'] ? '' : '&branch=' . $branchId));
+    }
+    $report = $branchId ? Closing::build($companyId, $branchId, $date) : null;
+    $branch = $branchId ? Company::findBranch($companyId, $branchId) : null;
+    if ($report && isset($_GET['print'])) {
+        render('app/closing-print', ['title' => 'Tutup harian ' . $branch['code'] . ' ' . $date], compact('report', 'branch', 'user'), 200, 'app/doc-layout');
+        exit;
+    }
+    $branchStatus = !$user['branch'] ? Closing::status($companyId, array_keys($stores), $date) : [];
+    $appPage('closing', $module['label'], compact('user', 'module', 'date', 'branch', 'report', 'branchStatus', 'canManage'));
+}
+
+// ---------------------------------------------------------------- Data Import (Excel/CSV)
+if ($path === '/app/admin/import') {
+    [$user, $module, $companyId, $canManage] = $opsContext('admin', 'import');
+    $type = (string) ($_REQUEST['type'] ?? 'products');
+    $type = isset(Import::TYPES[$type]) ? $type : 'products';
+    if (isset($_GET['template'])) {
+        $cols = Import::template($type);
+        $head = array_shift($cols);
+        $spec = ['columns' => array_map(fn ($c) => [$c, $c, 'text'], $head), 'rows' => array_map(fn ($r) => array_combine($head, $r), $cols), 'totals' => []];
+        $name = 'template-impor-' . $type;
+        ($_GET['template'] === 'xlsx') ? Export::xlsx($spec, $name, Import::TYPES[$type][0], []) : Export::csv($spec, $name, []);
+    }
+    $result = null;
+    $token = '';
+    $filename = '';
+    if ($method === 'POST') {
+        if (!$canManage) {
+            $deny($user, $module);
+        }
+        try {
+            $action = input('action');
+            $file = $_FILES['file'] ?? null;
+            if ($file && ($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+                if ($file['error'] !== UPLOAD_ERR_OK || $file['size'] > 5 * 1048576) {
+                    throw new PosError('Unggah file maksimal 5 MB.');
+                }
+                if (!in_array(strtolower(pathinfo((string) $file['name'], PATHINFO_EXTENSION)), ['xlsx', 'csv', 'txt'], true)) {
+                    throw new PosError('Format file harus .xlsx atau .csv.');
+                }
+                $token = Import::stash($companyId, $file['tmp_name'], (string) $file['name']);
+            } else {
+                $token = input('token');
+            }
+            $stash = Import::stashed($companyId, $token) ?? throw new PosError('Pilih file Excel (.xlsx) atau CSV.');
+            [$file, $filename] = $stash;
+            $rows = Import::read($file, $filename);
+            $commit = $action === 'import';
+            $result = Import::run($user, $type, $rows, $filename, $commit);
+            if ($commit && $result['ok']) {
+                foreach ($result['audit'] as [$act, $etype, $eid, $meta]) {
+                    Audit::log($act, $companyId, (int) $user['id'], $etype, $eid, $meta);
+                }
+                Audit::log('admin.data_imported', $companyId, (int) $user['id'], 'import', (string) $result['batch_id'],
+                    ['type' => $type, 'file' => $filename, 'rows' => $result['rows'], 'created' => $result['created'], 'updated' => $result['updated']]);
+                Import::forget($companyId, $token);
+                flash('success', Import::TYPES[$type][0] . " diimpor: {$result['created']} baru, {$result['updated']} diperbarui dari {$result['rows']} baris.");
+                redirect('/app/admin/import?type=' . $type);
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+            redirect('/app/admin/import?type=' . $type);
+        }
+    }
+    $history = Import::history($companyId);
+    $appPage('import', $module['label'], compact('user', 'module', 'type', 'result', 'token', 'filename', 'history', 'canManage'));
+}
+
+// ---------------------------------------------------------------- Loyalty (poin, tingkatan, voucher ulang tahun)
+if ($path === '/app/customers/loyalty') {
+    [$user, $module, $companyId, $canManage] = $opsContext('customers', 'loyalty');
+    $isHo = $user['scope'] === 'company';
+    $errors = [];
+    if ($method === 'POST') {
+        if (!$canManage || !$isHo) {
+            $deny($user, $module);
+        }
+        $action = input('action');
+        try {
+            if ($action === 'settings') {
+                [$errors, $changed] = Loyalty::saveSettings($companyId, $_POST, (int) $user['id']);
+                if (!$errors) {
+                    if ($changed) {
+                        Audit::log('customers.loyalty_updated', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
+                    }
+                    flash('success', $changed ? 'Pengaturan loyalitas disimpan.' : 'Tidak ada perubahan.');
+                    redirect('/app/customers/loyalty');
+                }
+            } elseif ($action === 'tier') {
+                Loyalty::saveTier($companyId, (int) input('id') ?: null, input('name'), input('min_spend'), input('multiplier'));
+                Audit::log('customers.loyalty_updated', $companyId, (int) $user['id'], 'loyalty_tier', input('id') ?: null, ['name' => input('name'), 'min_spend' => input('min_spend'), 'multiplier' => input('multiplier')]);
+                flash('success', 'Tingkatan ' . input('name') . ' disimpan.');
+                redirect('/app/customers/loyalty#tingkatan');
+            } elseif ($action === 'tier_delete') {
+                Loyalty::deleteTier($companyId, (int) input('id'));
+                Audit::log('customers.loyalty_updated', $companyId, (int) $user['id'], 'loyalty_tier', input('id'), ['deleted' => true]);
+                flash('success', 'Tingkatan dihapus.');
+                redirect('/app/customers/loyalty#tingkatan');
+            } elseif ($action === 'birthdays') {
+                $n = Loyalty::birthdays($companyId);
+                flash('success', $n ? "$n voucher ulang tahun dibuat untuk hari ini." : 'Tidak ada pelanggan berulang tahun hari ini yang belum menerima voucher.');
+                redirect('/app/customers/loyalty');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+            redirect('/app/customers/loyalty');
+        }
+    }
+    $cfg = Settings::all($companyId);
+    $q = trim((string) ($_GET['q'] ?? ''));
+    $members = Loyalty::members($companyId, $q);
+    $tiers = Loyalty::tiers($companyId);
+    $stats = Loyalty::stats($companyId);
+    $stmt = db()->prepare("SELECT id, name, birth_date FROM customers WHERE company_id = ? AND is_active = 1 AND MONTH(birth_date) = ? ORDER BY DAY(birth_date) LIMIT 50");
+    $stmt->execute([$companyId, (int) date('n', clock())]);
+    $birthdays = $stmt->fetchAll();
+    $appPage('loyalty', $module['label'], compact('user', 'module', 'cfg', 'errors', 'members', 'tiers', 'stats', 'birthdays', 'q', 'canManage', 'isHo'), $errors ? 422 : 200);
+}
+
+// ---------------------------------------------------------------- Staff Performance (target & komisi)
+if ($path === '/app/reports/staff') {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('reports', 'staff');
+    $period = preg_match('/^\d{4}-(0[1-9]|1[0-2])$/D', (string) ($_REQUEST['month'] ?? '')) ? (string) $_REQUEST['month'] : date('Y-m', clock());
+    $edit = $canManage && $user['scope'] === 'company';
+    if ($method === 'POST') {
+        if (!$edit) {
+            $deny($user, $module);
+        }
+        try {
+            if (input('action') === 'targets') {
+                $n = Staff::saveTargets($user, $period, is_array($_POST['target'] ?? null) ? $_POST['target'] : []);
+                Audit::log('reports.staff_targets_updated', $companyId, (int) $user['id'], 'staff_target', $period, ['users' => $n]);
+                flash('success', "Target staf $period disimpan.");
+            } elseif (input('action') === 'rates') {
+                $changed = Staff::saveRates($companyId, $_POST, (int) $user['id']);
+                if ($changed) {
+                    Audit::log('reports.commission_updated', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed, 'base' => input('commission_pct'), 'bonus' => input('commission_bonus_pct')]);
+                }
+                flash('success', $changed ? 'Aturan komisi disimpan.' : 'Tidak ada perubahan.');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/reports/staff?month=' . $period . (isset($_GET['branch']) ? '&branch=' . (int) $_GET['branch'] : ''));
+    }
+    // HO dapat memilih satu cabang; pengguna cabang mengikuti lokasi aktif.
+    $stores = array_filter($user['branches'], fn ($b) => Company::kind($b['type']) === 'store');
+    $branchId = (int) ($_GET['branch'] ?? 0);
+    $ids = $user['branch'] ? [(int) $user['branch']['id']] : ($branchId && isset($stores[$branchId]) ? [$branchId] : array_map('intval', array_keys($stores)));
+    $selfOnly = Staff::selfOnly($user);
+    $rows = $ids ? Staff::performance($companyId, $ids, $period, $selfOnly ? (int) $user['id'] : null) : [];
+    $rates = Staff::rates($companyId);
+    if (($_GET['export'] ?? '') === 'csv') {
+        $spec = ['columns' => [['name', 'Staf', 'text'], ['role', 'Peran', 'text'], ['branches', 'Lokasi', 'text'], ['trx', 'Transaksi', 'int'], ['gross', 'Penjualan', 'money'],
+            ['returns', 'Retur', 'money'], ['net', 'Penjualan bersih', 'money'], ['target', 'Target', 'money'], ['pct', 'Capaian', 'pct'], ['commission', 'Komisi', 'money']],
+            'rows' => $rows, 'totals' => []];
+        Audit::log('reports.exported', $companyId, (int) $user['id'], 'report', 'staff', ['format' => 'csv', 'month' => $period, 'rows' => count($rows)]);
+        Export::csv($spec, 'joinner-kinerja-staf-' . $period, [$user['company_name'] . ' · Kinerja & komisi staf · ' . $period,
+            'Komisi dasar ' . $rates['base'] . '% · bonus target ' . $rates['bonus'] . '%']);
+    }
+    $appPage('staff', $module['label'], compact('user', 'module', 'period', 'rows', 'rates', 'stores', 'branchId', 'selfOnly', 'edit'));
+}

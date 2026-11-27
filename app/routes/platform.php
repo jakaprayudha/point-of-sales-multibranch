@@ -342,6 +342,17 @@ if ($path === '/app/platform/health') {
         }
         redirect('/app/platform/health');
     }
+    if ($method === 'POST' && input('action') === 'offsite') {
+        try {
+            $latest = System::backups()[0] ?? throw new RuntimeException('Belum ada backup untuk dikirim.');
+            $o = System::offsite(System::backupDir() . '/' . $latest['name']);
+            Audit::log('platform.backup_offsite', null, (int) $user['id'], 'backup', $latest['name'], ['key' => $o['key']]);
+            flash('success', "Backup dikirim ke offsite: {$o['key']}" . ($o['encrypted'] ? ' (terenkripsi).' : '.'));
+        } catch (Throwable $ex) {
+            flash('error', 'Backup offsite gagal: ' . $ex->getMessage());
+        }
+        redirect('/app/platform/health');
+    }
     // Unduh backup: hanya Super Admin, nama file divalidasi agar tidak keluar dari folder backup.
     if (isset($_GET['download'])) {
         $name = basename((string) $_GET['download']);

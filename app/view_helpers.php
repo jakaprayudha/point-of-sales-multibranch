@@ -167,7 +167,7 @@ function report_cell(array $col, array $row): string
         return '<span class="badge ' . e($v[1]) . '">' . e($v[0]) . '</span>';
     }
     $text = e(report_text($col, $row));
-    if ($v !== null && in_array($type, ['money', 'int', 'm', 'qty', 'pct'], true) && in_array($key, ['diff', 'diff_m', 'growth', 'value'], true) && (float) $v < 0) {
+    if ($v !== null && in_array($type, ['money', 'int', 'm', 'qty', 'pct'], true) && in_array($key, ['diff', 'diff_m', 'growth', 'value', 'profit'], true) && (float) $v < 0) {
         $text = '<span class="neg">' . $text . '</span>';
     }
     if (isset($row['_link'][$key])) {

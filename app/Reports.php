@@ -295,7 +295,7 @@ final class Reports
     {
         [$w, $p] = self::salesWhere($f);
         $stmt = db()->prepare("SELECT DATE(s.created_at) AS d, COUNT(*) AS trx, SUM(s.subtotal) AS gross,
-                SUM(s.discount_total + s.voucher_amount) AS discount, SUM(s.total) AS net
+                SUM(s.discount_total + s.promo_total + s.voucher_amount) AS discount, SUM(s.total) AS net
             FROM sales s WHERE $w GROUP BY d ORDER BY d");
         $stmt->execute($p);
         $byDay = [];
@@ -326,7 +326,7 @@ final class Reports
     {
         [$w, $p] = self::salesWhere($f);
         $stmt = db()->prepare("SELECT b.id, MAX(b.code) AS code, MAX(b.name) AS name, MAX(b.region) AS region, COUNT(*) AS trx, SUM(s.subtotal) AS gross,
-                SUM(s.discount_total + s.voucher_amount) AS discount, SUM(s.total) AS net
+                SUM(s.discount_total + s.promo_total + s.voucher_amount) AS discount, SUM(s.total) AS net
             FROM sales s JOIN branches b ON b.id = s.branch_id WHERE $w GROUP BY b.id ORDER BY net DESC");
         $stmt->execute($p);
         $ret = self::returnsBy($f, 'r.branch_id');
@@ -355,7 +355,7 @@ final class Reports
     {
         [$w, $p] = self::salesWhere($f);
         $stmt = db()->prepare("SELECT u.id, MAX(u.name) AS name, GROUP_CONCAT(DISTINCT b.code ORDER BY b.code SEPARATOR ', ') AS branches,
-                COUNT(*) AS trx, SUM(s.total) AS net, SUM(s.discount_total) AS discount
+                COUNT(*) AS trx, SUM(s.total) AS net, SUM(s.discount_total + s.promo_total) AS discount
             FROM sales s JOIN users u ON u.id = s.cashier_id JOIN branches b ON b.id = s.branch_id WHERE $w GROUP BY u.id ORDER BY net DESC");
         $stmt->execute($p);
         [$in, $ids] = self::in($f['branches']);
@@ -485,7 +485,7 @@ final class Reports
         $cnt = db()->prepare("SELECT COUNT(*) FROM sales s WHERE $w");
         $cnt->execute($p);
         $count = (int) $cnt->fetchColumn();
-        $stmt = db()->prepare("SELECT s.id, s.sale_no, s.created_at, s.customer_name, s.subtotal, s.discount_total, s.voucher_amount, s.total, s.status,
+        $stmt = db()->prepare("SELECT s.id, s.sale_no, s.created_at, s.customer_name, s.subtotal, s.discount_total, s.promo_total, s.voucher_amount, s.total, s.status,
                 b.code AS branch_code, u.name AS cashier, (SELECT COUNT(*) FROM sale_lines l WHERE l.sale_id = s.id) AS items,
                 (SELECT GROUP_CONCAT(DISTINCT pm.method ORDER BY pm.method SEPARATOR ',') FROM payments pm WHERE pm.sale_id = s.id) AS methods
             FROM sales s JOIN branches b ON b.id = s.branch_id JOIN users u ON u.id = s.cashier_id WHERE $w ORDER BY s.created_at DESC, s.id DESC LIMIT $limit");
@@ -497,11 +497,11 @@ final class Reports
             $methods = implode(', ', array_map(fn ($m) => Pos::PAYMENT_LABELS[$m] ?? $m, explode(',', (string) $r['methods'])));
             $rows[] = ['time' => $r['created_at'], 'sale_no' => $r['sale_no'], 'branch' => $r['branch_code'], 'cashier' => $r['cashier'],
                 'customer' => $r['customer_name'] ?: 'Umum', 'items' => (int) $r['items'], 'subtotal' => $r['subtotal'],
-                'discount' => bcadd($r['discount_total'], $r['voucher_amount'], 2), 'total' => $r['total'], 'methods' => $methods,
+                'discount' => bcadd(bcadd($r['discount_total'], $r['promo_total'], 2), $r['voucher_amount'], 2), 'total' => $r['total'], 'methods' => $methods,
                 'status' => $void ? ['Void', 'off'] : ['Selesai', 'ok'], '_link' => ['sale_no' => '/app/sales/history/' . (int) $r['id']]];
         }
         // Total di layar hanya transaksi selesai; void ditampilkan untuk jejak audit.
-        $tot = db()->prepare("SELECT COUNT(*) AS n, COALESCE(SUM(subtotal), 0) AS subtotal, COALESCE(SUM(discount_total + voucher_amount), 0) AS discount, COALESCE(SUM(total), 0) AS total
+        $tot = db()->prepare("SELECT COUNT(*) AS n, COALESCE(SUM(subtotal), 0) AS subtotal, COALESCE(SUM(discount_total + promo_total + voucher_amount), 0) AS discount, COALESCE(SUM(total), 0) AS total
             FROM sales s WHERE $w AND s.status = 'completed'");
         $tot->execute($p);
         $t = $tot->fetch();
@@ -1049,6 +1049,7 @@ final class Reports
             $margin[$m['code']] = $m;
         }
         $targets = self::targetsFor($f['company'], $f['from'], $f['to']);
+        $expenses = Expenses::totalsByBranch($f['company'], array_keys($locs), $f['from'], $f['to']);
         $regions = [];
         $stmt = db()->prepare('SELECT id, region FROM branches WHERE company_id = ?');
         $stmt->execute([$f['company']]);
@@ -1064,6 +1065,7 @@ final class Reports
                 'branch' => $b['name'], 'code' => $b['code'], 'trx' => (int) $c['trx'], 'net' => $c['net'], 'returns' => $refund, 'net_after' => $after,
                 'avg' => $c['trx'] ? bcdiv((string) $c['net'], (string) $c['trx'], 0) : null,
                 'gp' => $m['gp'] ?? '0', 'margin' => $m['margin'] ?? null,
+                'expenses' => $expenses[$id] ?? '0', 'profit' => bcsub((string) ($m['gp'] ?? '0'), (string) ($expenses[$id] ?? '0'), 2),
                 'target' => $target, 'achieve' => $target ? self::pct($c['net'], $target) : null,
                 'prev' => $prevVal, 'growth' => bccomp($prevVal, '0', 2) > 0 ? self::pct(bcsub((string) $c['net'], $prevVal, 2), $prevVal) : null,
             ];
@@ -1078,7 +1080,7 @@ final class Reports
             }
             if ($multi && count($list) > 1) {
                 $sum = ['branch' => "Subtotal $region", 'code' => '', 'region' => $region, '_group' => true];
-                foreach (['trx', 'net', 'returns', 'net_after', 'gp', 'prev'] as $k) {
+                foreach (['trx', 'net', 'returns', 'net_after', 'gp', 'expenses', 'profit', 'prev'] as $k) {
                     $sum[$k] = array_reduce($list, fn ($c, $r) => bcadd($c, (string) $r[$k], 2), '0');
                 }
                 $tg = array_reduce($list, fn ($c, $r) => bcadd($c, (string) ($r['target'] ?? '0'), 2), '0');
@@ -1092,7 +1094,7 @@ final class Reports
         }
         $cols = [['branch', 'Cabang', 'text'], ['code', 'Kode', 'mono'], ['region', 'Wilayah', 'text'], ['trx', 'Transaksi', 'int', true],
             ['net', 'Penjualan bersih', 'money', true], ['avg', 'Rata-rata struk', 'money'], ['returns', 'Retur', 'money', true], ['gp', 'Gross profit', 'money', true],
-            ['margin', 'Margin', 'pct'], ['target', 'Target', 'money', true], ['achieve', 'Capaian', 'pct'], ['prev', 'Periode sebelumnya', 'money', true], ['growth', 'Pertumbuhan', 'pct']];
+            ['margin', 'Margin', 'pct'], ['expenses', 'Biaya operasional', 'money', true], ['profit', 'Laba bersih', 'money', true], ['target', 'Target', 'money', true], ['achieve', 'Capaian', 'pct'], ['prev', 'Periode sebelumnya', 'money', true], ['growth', 'Pertumbuhan', 'pct']];
         $totals = self::totals($cols, $rows);
         $totals['avg'] = ($totals['trx'] ?? 0) > 0 ? bcdiv($totals['net'], $totals['trx'], 0) : null;
         $totals['achieve'] = !empty($totals['target']) && bccomp($totals['target'], '0', 2) > 0 ? self::pct($totals['net'], $totals['target']) : null;

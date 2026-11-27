@@ -27,4 +27,4 @@
     <p class="center muted">Tanda tangan pelanggan</p>
     <p class="center" style="margin-top:28px">(............................)</p>
 </div>
-<div class="actions"><button type="button" onclick="window.print()">Cetak</button><a href="/app/sales/returns/<?= (int) $ret['id'] ?>">Detail</a></div>
+<div class="actions"><button type="button" data-print>Cetak</button><a href="/app/sales/returns/<?= (int) $ret['id'] ?>">Detail</a></div>

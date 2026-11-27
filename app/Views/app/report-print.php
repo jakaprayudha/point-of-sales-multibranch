@@ -1,8 +1,8 @@
 <?php /** @var array $spec @var array $head @var string $title */
 $numeric = ['int', 'money', 'm', 'qty', 'pct']; ?>
 <div class="actions">
-    <button type="button" onclick="window.print()">Cetak / Simpan PDF</button>
-    <a href="javascript:window.close()">Tutup</a>
+    <button type="button" data-print>Cetak / Simpan PDF</button>
+    <a href="#" data-close>Tutup</a>
     <span>Pilih "Simpan sebagai PDF" di dialog cetak untuk mengunduh PDF.</span>
 </div>
 <div class="sheet">

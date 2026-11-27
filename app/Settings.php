@@ -51,10 +51,24 @@ final class Settings
         'acct_cogs' => '5101',
         'acct_inventory_adjustment' => '5102',
         'acct_cash_difference' => '5103',
+        'acct_expense' => '6199',
+        'acct_loyalty' => '6201',
+        // Komisi staf (halaman Reports › Staff Performance).
+        'commission_pct' => '0',
+        'commission_bonus_pct' => '0',
+        // Program loyalitas (halaman Customers › Loyalty).
+        'loyalty_enabled' => '0',
+        'loyalty_earn_per' => '10000',
+        'loyalty_point_value' => '100',
+        'loyalty_min_redeem' => '50',
+        'loyalty_expiry_months' => '12',
+        'birthday_voucher_value' => '50000',
+        'birthday_voucher_days' => '14',
+        'birthday_min_purchase' => '0',
     ];
 
     /** Kunci yang disimpan dari halamannya sendiri, bukan dari form System Settings. */
-    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_'];
+    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_', 'loyalty_', 'birthday_', 'commission_'];
 
     public const ACCOUNTS = [
         'acct_cash' => 'Kas',
@@ -69,6 +83,8 @@ final class Settings
         'acct_cogs' => 'Harga pokok penjualan',
         'acct_inventory_adjustment' => 'Selisih persediaan',
         'acct_cash_difference' => 'Selisih kas',
+        'acct_expense' => 'Biaya operasional (bila kategori tanpa kode akun)',
+        'acct_loyalty' => 'Biaya program loyalitas (poin ditukar)',
     ];
 
     /** Kunci yang diatur di Administration > Approval Settings, bukan di form System Settings. */

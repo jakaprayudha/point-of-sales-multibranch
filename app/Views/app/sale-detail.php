@@ -71,6 +71,7 @@ $waText = "Terima kasih telah berbelanja di {$sale['company_name']} ({$sale['bra
             <div class="panel-head"><h2>Pembayaran</h2></div>
             <dl class="kv">
                 <div><dt>Subtotal</dt><dd>Rp <?= Num::format($sale['subtotal']) ?></dd></div>
+                <?php foreach ($sale['promotions'] ?? [] as $pr): ?><div><dt>Promo <?= e($pr['name']) ?></dt><dd>− Rp <?= Num::format($pr['amount']) ?></dd></div><?php endforeach; ?>
                 <div><dt>Diskon</dt><dd><?= (float) $sale['discount_total'] ? '− Rp ' . Num::format($sale['discount_total']) : 'Rp 0' ?></dd></div>
                 <?php if ((float) ($sale['voucher_amount'] ?? 0)): ?><div><dt>Voucher <span class="mono"><?= e($sale['voucher_code']) ?></span></dt><dd>− Rp <?= Num::format($sale['voucher_amount']) ?></dd></div><?php endif; ?>
                 <div class="kv-strong"><dt>Total</dt><dd>Rp <?= Num::format($sale['total']) ?></dd></div>

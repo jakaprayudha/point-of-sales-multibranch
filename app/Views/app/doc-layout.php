@@ -36,5 +36,6 @@
 </head>
 <body>
 <?= $content ?>
+<script src="<?= e(asset('js/print.js')) ?>" defer></script>
 </body>
 </html>

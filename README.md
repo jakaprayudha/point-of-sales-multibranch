@@ -246,6 +246,36 @@ REST API (header `Authorization: Bearer jnr_…` atau `X-Api-Key`, 600 permintaa
 | Biaya pendaratan & metode HPP | GRN dapat mencatat ongkir/bea: dibagi ke barang sesuai nilai, masuk harga roll dan HPP rata-rata, tidak menambah hutang supplier, dijurnal ke kas/bank. Metode HPP kain: rata-rata bergerak atau per roll (harga beli roll yang dipotong). |
 | Performa | Laporan dikelompokkan per ID (bukan banyak kolom teks), Dashboard HO di-cache 2 menit (`storage/cache`, tombol muat ulang). Uji 35 ribu penjualan: halaman terberat < 0,3 detik. |
 
+## Penyempurnaan tahap 2
+| Fitur | Keterangan |
+|---|---|
+| Biaya operasional (`/app/finance/expenses`) | Biaya per lokasi dengan kategori ber-kode akun (dibuat otomatis, HO bisa menambah). Dibayar dari laci kasir (mengurangi kas seharusnya shift), kas kecil, transfer, QRIS, atau debit. Batal dengan alasan. Masuk jurnal dan kolom **Biaya operasional / Laba bersih** di Branch Performance. |
+| Tutup harian (`/app/finance/closing`) | Laporan per cabang per tanggal: penjualan, metode bayar, retur, void, uang muka, biaya, kas laci tiap shift, stok & transfer. Admin Cabang mengirimnya setelah semua shift ditutup (angka dikunci, HO mendapat notifikasi). HO melihat status semua cabang; cron mengingatkan cabang yang belum tutup. Versi cetak dengan kolom tanda tangan. |
+| Impor data (`/app/admin/import`) | Excel (.xlsx) atau CSV: produk & varian, harga jual, stok awal (roll per baris / pcs, ledger *Saldo awal*), pelanggan (termasuk tanggal lahir), supplier. Template siap isi, nama kolom bahasa Indonesia diterima, pemisah `,`/`;`. Pratinjau menjalankan proses yang sama lalu membatalkannya; impor semua-atau-tidak, kesalahan ditampilkan per baris. |
+| Keamanan | Content-Security-Policy dengan nonce (tanpa skrip/handler inline), `nosniff`, `Permissions-Policy`, `COOP`, HSTS saat HTTPS. Uji otomatis: matriks akses semua menu untuk 5 peran, isolasi dokumen antar perusahaan, CSRF, unggahan. |
+| CI (`.github/workflows/ci.yml`) | Setiap push/PR: lint PHP lalu `tests/run.sh` pada MySQL 8 (zona waktu Asia/Jakarta). Hasil uji diunggah bila gagal. |
+| Backup offsite | Salinan backup ke penyimpanan S3-compatible (Cloudflare R2, AWS S3, Backblaze B2, Wasabi, MinIO) lewat Signature V4 tanpa SDK; opsional terenkripsi AES-256-GCM; salinan lebih tua dari `keep_days` dihapus (3 terbaru selalu disimpan). Dikirim oleh cron/`backup.php` atau tombol di System Health. |
+| Loyalitas (`/app/customers/loyalty`) | Poin dari belanja pelanggan terdaftar, tingkatan member (belanja 12 bulan, pengali poin), penukaran poin sebagai metode bayar **Poin** di POS (jurnal ke akun loyalitas), koreksi otomatis saat void/retur, kedaluwarsa FIFO, voucher ulang tahun otomatis (khusus pemiliknya, dikirim via email). Poin tampil di struk. |
+| Promo otomatis (Pricing › Promo otomatis) | Beli X dapat Y (gratis/diskon %), paket kain + aksesoris (% atau Rp per paket), happy hour per cabang/hari/jam. Dihitung server, tampil di keranjang POS dan struk; satu barang satu promo. |
+| Staff Performance (`/app/reports/staff`) | Penjualan bersih per kasir/sales per bulan (pesanan dikreditkan ke pembuat pesanan), target, proyeksi, komisi dasar + bonus target, ekspor CSV. Kasir dan sales hanya melihat kinerjanya sendiri. |
+| PWA | Aplikasi bisa dipasang (manifest, ikon, pintasan POS/Stok). Service worker menyimpan aset saja; halaman berisi data tidak disimpan. Saat offline tampil halaman "Tidak ada koneksi" dengan tautan ke POS offline. |
+
+Integrasi langsung ke software akuntansi (mis. Jurnal.id, Accurate) dan marketplace (Tokopedia/Shopee) belum dibuat: perlu pilihan platform, akun mitra/API, dan kredensial dari pemilik usaha. Sementara itu tersedia ekspor jurnal CSV/XLSX, REST API `/api/v1`, dan impor pesanan marketplace dari CSV.
+
+### Backup offsite
+Tambahkan di `config/config.php`:
+```php
+'backup' => ['keep' => 14, 'offsite' => [
+    'endpoint' => 'https://ACCOUNT_ID.r2.cloudflarestorage.com', // AWS: https://s3.ap-southeast-1.amazonaws.com
+    'region' => 'auto',            // AWS: ap-southeast-1
+    'bucket' => 'joinner-backup',
+    'key' => 'ACCESS_KEY_ID', 'secret' => 'SECRET_ACCESS_KEY',
+    'prefix' => 'joinner/', 'keep_days' => 30,
+    'encrypt_key' => 'frasa-panjang-rahasia', // kosongkan bila tidak ingin dienkripsi; SIMPAN di tempat lain juga
+]],
+```
+Gunakan kunci API yang hanya boleh menulis/membaca/menghapus di bucket itu. Memulihkan file terenkripsi: `php database/backup.php --decrypt=FILE.sql.gz.enc --out=FILE.sql.gz`, lalu `gunzip -c FILE.sql.gz | mysql -u USER -p NAMA_DB`.
+
 ## Pengujian
 Semua uji memakai database terpisah dari `config/config.test.php` (salinan `config.php` dengan `dbname` berakhiran `_test`, `base_url` `http://localhost:8099`, `upload_dir` `storage/uploads-test`, `backup.dir` `storage/backups-test`, dan `payment.qris.provider` `fake`). Database utama tidak pernah disentuh.
 ```bash
@@ -254,7 +284,7 @@ tests/run.sh pos phase7      # suite tertentu
 UPDATE_EXPECTED=1 tests/run.sh pos   # perbarui baseline setelah perubahan perilaku yang disengaja
 tests/bench.sh               # ukur waktu halaman berat (server uji harus jalan)
 ```
-Suite lama (`pos`, `sales`, `products`, `users`, `stock3`, `purch4`) dibandingkan dengan `tests/expected/`; suite `phase5`–`phase7` memeriksa sendiri (±370 pemeriksaan) di atas data transaksi demo 90 hari. Uji browser opsional (Chrome + `websocket-client`): `tests/browser/offline.py` (POS offline) dan `tests/browser/qris.py` (QRIS dinamis).
+Suite lama (`pos`, `sales`, `products`, `users`, `stock3`, `purch4`) dibandingkan dengan `tests/expected/`; suite `phase5`–`phase8` memeriksa sendiri (±700 pemeriksaan) di atas data transaksi demo 90 hari. Uji browser opsional (Chrome + `websocket-client`): `tests/browser/offline.py` (POS offline), `tests/browser/qris.py` (QRIS dinamis), `tests/browser/csp.py` (pelanggaran CSP/error JS), dan `tests/browser/pwa.py` (PWA & offline). Uji backup offsite memakai server S3 tiruan `tests/fake-s3.php` dan vektor uji resmi AWS SigV4.
 
 ## Struktur
 | Folder | Isi | Akses web |
@@ -279,6 +309,20 @@ Butuh PHP 8.2+ dengan `pdo_mysql`, `mbstring`, dan `openssl`, Apache/LiteSpeed d
 6. Uji "Lupa password" untuk memastikan email terkirim.
 7. cPanel › Cron Jobs: `0 2 * * * php /home/USER/joinner/database/cron.php --quiet` (tugas harian + backup).
 8. Buka **Platform › System Health** dan pastikan tidak ada masalah (merah).
+9. Atur backup offsite (lihat di atas) dan tekan **Kirim backup terbaru ke offsite** sekali untuk mengujinya.
+
+### Checklist staging (sebelum produksi)
+Buat subdomain staging (mis. `staging.domainanda.com`) dengan database terpisah, lalu:
+- [ ] Salin backup produksi terbaru ke staging, jalankan `php database/migrate.php`, buka System Health: tidak ada merah.
+- [ ] Login semua peran (HO, Admin Cabang, Admin Gudang, Kasir, Sales, Auditor); aktifkan 2FA untuk akun HO.
+- [ ] POS: jual kain per meter dan pcs, retur, void, buka/tutup shift, biaya dari laci, kirim tutup harian.
+- [ ] Printer thermal: cetak dari browser (58/80 mm) dan Bluetooth ESC/POS di perangkat kasir sesungguhnya.
+- [ ] QRIS: `provider` `midtrans` dengan kunci **Sandbox**, URL notifikasi Midtrans ke `https://staging…/api/payments/midtrans`, bayar dari simulator Midtrans, pastikan tombol Bayar aktif otomatis. Baru setelah itu kunci Production.
+- [ ] POS offline di tablet kasir: putus Wi-Fi, jual, sambung lagi, cek sinkron.
+- [ ] Pasang PWA di tablet/HP (menu akun › Pasang aplikasi).
+- [ ] Email: lupa password, struk via email, ringkasan notifikasi, voucher ulang tahun.
+- [ ] Cron berjalan (System Health menampilkan waktu terakhir) dan backup offsite terkirim; uji pemulihan backup ke database kosong.
+- [ ] Impor data awal dari Excel di staging dulu, periksa stok & harga, baru ulangi di produksi.
 
 Situs harus berada di root domain atau subdomain, bukan di subfolder.
 

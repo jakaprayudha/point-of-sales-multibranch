@@ -88,6 +88,13 @@ final class Customers
         if (!preg_match('/^\d{1,3}$/D', $d['payment_terms'])) {
             $e['payment_terms'] = 'Isi 0–999 hari.';
         }
+        $bd = (string) ($d['birth_date'] ?? '');
+        if ($bd !== '') {
+            $dt = DateTime::createFromFormat('!Y-m-d', $bd);
+            if (!$dt || $dt->format('Y-m-d') !== $bd || $bd > today() || $bd < '1900-01-01') {
+                $e['birth_date'] = 'Tanggal lahir tidak valid.';
+            }
+        }
         foreach (['address' => 255, 'tax_id' => 40, 'note' => 255] as $k => $max) {
             if (mb_strlen($d[$k]) > $max) {
                 $e[$k] = "Maksimal $max karakter.";
@@ -101,15 +108,18 @@ final class Customers
         $code = $d['code'] !== '' ? $d['code'] : ($id === null ? self::nextCode($companyId) : null);
         $vals = [$d['name'], $d['type'], $d['group_id'] !== '' ? (int) $d['group_id'] : null, $d['phone'] ?: null, $d['email'] ?: null,
             $d['address'] ?: null, $d['tax_id'] ?: null, Num::parse(str_replace('.', '', $d['credit_limit']) ?: '0', 2), (int) $d['payment_terms'], $d['note'] ?: null];
+        // Tanggal lahir (program loyalitas) hanya diubah bila dikirim.
+        $hasBd = array_key_exists('birth_date', $d);
+        $bd = $hasBd && $d['birth_date'] !== '' ? $d['birth_date'] : null;
         if ($id === null) {
-            db()->prepare('INSERT INTO customers (company_id, code, name, type, group_id, phone, email, address, tax_id, credit_limit, payment_terms, note, is_active, created_by, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
-                ->execute(array_merge([$companyId, $code], $vals, [$userId, now(), now()]));
+            db()->prepare('INSERT INTO customers (company_id, code, name, type, group_id, phone, email, address, tax_id, credit_limit, payment_terms, note, birth_date, is_active, created_by, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)')
+                ->execute(array_merge([$companyId, $code], $vals, [$bd, $userId, now(), now()]));
             return (int) db()->lastInsertId();
         }
         db()->prepare('UPDATE customers SET ' . ($code !== null ? 'code = ?, ' : '') . 'name = ?, type = ?, group_id = ?, phone = ?, email = ?, address = ?, tax_id = ?, credit_limit = ?,
-                payment_terms = ?, note = ?, updated_at = ? WHERE id = ? AND company_id = ?')
-            ->execute(array_merge($code !== null ? [$code] : [], $vals, [now(), $id, $companyId]));
+                payment_terms = ?, note = ?, ' . ($hasBd ? 'birth_date = ?, ' : '') . 'updated_at = ? WHERE id = ? AND company_id = ?')
+            ->execute(array_merge($code !== null ? [$code] : [], $vals, $hasBd ? [$bd] : [], [now(), $id, $companyId]));
         return $id;
     }
 
@@ -121,17 +131,26 @@ final class Customers
             return [];
         }
         $like = '%' . addcslashes($q, '%_\\') . '%';
-        $stmt = db()->prepare("SELECT c.id, c.code, c.name, c.phone, c.type, c.group_id, c.credit_limit, c.payment_terms, g.name AS group_name,
+        $stmt = db()->prepare("SELECT c.id, c.code, c.name, c.phone, c.type, c.group_id, c.credit_limit, c.payment_terms, c.points_balance, g.name AS group_name,
                 (SELECT COALESCE(SUM(amount - paid_amount), 0) FROM receivables r WHERE r.customer_id = c.id AND r.status = 'open') AS outstanding
             FROM customers c LEFT JOIN customer_groups g ON g.id = c.group_id
             WHERE c.company_id = ? AND c.is_active = 1 AND (c.name LIKE ? OR c.code = ? OR c.phone LIKE ?) ORDER BY c.name LIMIT 10");
         $stmt->execute([$companyId, $like, strtoupper($q), $like]);
-        return array_map(fn ($c) => [
-            'id' => (int) $c['id'], 'code' => $c['code'], 'name' => $c['name'], 'phone' => $c['phone'], 'type' => self::TYPES[$c['type']] ?? $c['type'],
-            'group_id' => $c['group_id'] !== null ? (int) $c['group_id'] : null, 'group' => $c['group_name'],
-            'credit_limit' => (int) $c['credit_limit'], 'outstanding' => (int) $c['outstanding'],
-            'credit_available' => max(0, (int) $c['credit_limit'] - (int) $c['outstanding']), 'terms' => (int) $c['payment_terms'],
-        ], $stmt->fetchAll());
+        $loyalty = Loyalty::enabled($companyId);
+        return array_map(function ($c) use ($companyId, $loyalty) {
+            $out = [
+                'id' => (int) $c['id'], 'code' => $c['code'], 'name' => $c['name'], 'phone' => $c['phone'], 'type' => self::TYPES[$c['type']] ?? $c['type'],
+                'group_id' => $c['group_id'] !== null ? (int) $c['group_id'] : null, 'group' => $c['group_name'],
+                'credit_limit' => (int) $c['credit_limit'], 'outstanding' => (int) $c['outstanding'],
+                'credit_available' => max(0, (int) $c['credit_limit'] - (int) $c['outstanding']), 'terms' => (int) $c['payment_terms'],
+            ];
+            if ($loyalty) {
+                $sum = Loyalty::summary($companyId, $c);
+                $out['loyalty'] = ['points' => $sum['points'], 'tier' => $sum['tier'], 'point_value' => $sum['point_value'], 'min_redeem' => $sum['min_redeem'],
+                    'vouchers' => array_map(fn ($v) => ['code' => $v['code'], 'value' => (int) $v['value'], 'ends_on' => $v['ends_on']], Loyalty::vouchersFor($companyId, (int) $c['id']))];
+            }
+            return $out;
+        }, $stmt->fetchAll());
     }
 
     public static function history(int $companyId, int $customerId): array

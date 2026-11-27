@@ -27,4 +27,4 @@ $isDelivery = $doc === 'delivery'; ?>
     <p style="margin-top:10px">Total: <b><?= $rolls ?> roll</b><?php $pcs = array_reduce($t['lines'], fn ($c, $l) => $l['sell_mode'] === 'unit' ? $c + (int) $l['sent_qty'] : $c, 0); echo $pcs ? ' · <b>' . Num::format($pcs) . ' pcs</b>' : ''; ?></p>
     <div class="signs"><div><small><?= $isDelivery ? 'Pengirim' : 'Picker' ?></small></div><div><small><?= $isDelivery ? 'Pengemudi / kurir' : 'Pemeriksa' ?></small></div><div><small><?= $isDelivery ? 'Penerima' : 'Kepala gudang' ?></small></div></div>
 </div>
-<div class="actions"><button type="button" onclick="window.print()">Cetak</button><a href="/app/transfers/requests/<?= (int) $t['id'] ?>">Kembali</a></div>
+<div class="actions"><button type="button" data-print>Cetak</button><a href="/app/transfers/requests/<?= (int) $t['id'] ?>">Kembali</a></div>

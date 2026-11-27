@@ -316,7 +316,11 @@ final class Catalog
         $pdo = db();
         $now = now();
         $priceChanges = [];
-        $pdo->beginTransaction();
+        // Ikut transaksi luar bila ada (impor data menjalankan banyak produk dalam satu transaksi).
+        $own = !$pdo->inTransaction();
+        if ($own) {
+            $pdo->beginTransaction();
+        }
         try {
             $fields = [$d['code'], $d['name'], $d['category_id'], $d['brand'] ?: null, $d['material'] ?: null,
                 $d['width_cm'] !== '' ? $d['width_cm'] : null, $d['gsm'] !== '' ? $d['gsm'] : null, $d['supplier_name'] ?: null,
@@ -363,9 +367,13 @@ final class Catalog
                 $pdo->prepare('UPDATE products SET photo_path = NULL WHERE id = ?')->execute([$id]);
                 @unlink(self::photoFile($existing['photo_path']));
             }
-            $pdo->commit();
+            if ($own) {
+                $pdo->commit();
+            }
         } catch (Throwable $ex) {
-            $pdo->rollBack();
+            if ($own) {
+                $pdo->rollBack();
+            }
             throw $ex;
         }
         return ['errors' => [], 'row_errors' => [], 'id' => $id, 'price_changes' => $priceChanges, 'variants' => $variants];
@@ -446,7 +454,7 @@ final class Catalog
     }
 
     /** Folder unggahan di luar public_html. Dapat diganti lewat config 'upload_dir' (misalnya untuk pengujian). */
-    private static function uploadRoot(): string
+    public static function uploadRoot(): string
     {
         return rtrim((string) (config('upload_dir') ?: __DIR__ . '/../storage/uploads'), '/');
     }

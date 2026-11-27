@@ -5,7 +5,14 @@
  */
 var CACHE = 'joinner-pos-v1';
 
-self.addEventListener('install', function () { self.skipWaiting(); });
+// Simpan halaman POS sejak pemasangan, agar POS bisa dibuka offline walau baru sekali dikunjungi.
+self.addEventListener('install', function (ev) {
+    ev.waitUntil(caches.open(CACHE).then(function (c) {
+        return fetch('/app/sales/pos', { credentials: 'same-origin' }).then(function (res) {
+            if (res.ok && !res.redirected) return c.put('/app/sales/pos', res);
+        });
+    }).catch(function () {}).then(function () { return self.skipWaiting(); }));
+});
 self.addEventListener('activate', function (ev) {
     ev.waitUntil(caches.keys().then(function (keys) {
         return Promise.all(keys.filter(function (k) { return k.indexOf('joinner-pos-') === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));

@@ -1,5 +1,5 @@
 <?php /** @var array $ret @var array $cfg */ $r = $ret; ?>
-<div class="actions"><button type="button" onclick="window.print()">Cetak</button><a href="/app/purchasing/returns/<?= (int) $r['id'] ?>">Kembali</a></div>
+<div class="actions"><button type="button" data-print>Cetak</button><a href="/app/purchasing/returns/<?= (int) $r['id'] ?>">Kembali</a></div>
 <div class="sheet">
     <div class="doc-head">
         <div><h1>NOTA RETUR PEMBELIAN</h1><p class="mono"><?= e($r['return_no']) ?></p></div>

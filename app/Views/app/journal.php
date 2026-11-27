@@ -63,6 +63,9 @@ $shown = array_slice($spec['rows'], 0, 400);
                 <thead><tr><th>Akun</th><th class="num">Debit</th><th class="num">Kredit</th></tr></thead>
                 <tbody><?php foreach (Settings::ACCOUNTS as $k => $label): if (empty($byAccount[$k])) continue; ?>
                 <tr><td><span class="mono small"><?= e($accounts[$k]) ?></span> <?= e($label) ?></td><td class="num"><?= rp($byAccount[$k][0]) ?></td><td class="num"><?= rp($byAccount[$k][1]) ?></td></tr>
+                <?php endforeach; ?>
+                <?php foreach ($byAccount as $k => $v): if (!str_starts_with((string) $k, 'raw:')) continue; [, $code, $name] = explode(':', $k, 3); ?>
+                <tr><td><span class="mono small"><?= e($code) ?></span> <?= e($name) ?></td><td class="num"><?= rp($v[0]) ?></td><td class="num"><?= rp($v[1]) ?></td></tr>
                 <?php endforeach; ?></tbody>
             </table>
         </div>

@@ -239,4 +239,27 @@
             el.textContent = (input.value.toUpperCase() || input.dataset.prefixSample) + '/' + rest;
         });
     });
+
+    // ------------------------------------------------------------ PWA: service worker aplikasi, tombol pasang, status koneksi.
+    if ('serviceWorker' in navigator && location.pathname.indexOf('/app') === 0 && location.pathname.indexOf('/app/sales/') !== 0) {
+        window.addEventListener('load', function () { navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(function () {}); });
+    }
+    var installBtn = document.getElementById('pwa-install'), deferred = null;
+    window.addEventListener('beforeinstallprompt', function (ev) {
+        ev.preventDefault();
+        deferred = ev;
+        if (installBtn) installBtn.hidden = false;
+    });
+    if (installBtn) installBtn.addEventListener('click', function () {
+        if (!deferred) return;
+        deferred.prompt();
+        deferred.userChoice.finally(function () { deferred = null; installBtn.hidden = true; });
+    });
+    window.addEventListener('appinstalled', function () { if (installBtn) installBtn.hidden = true; });
+    var pill = document.getElementById('net-pill');
+    function net() { if (pill) pill.hidden = navigator.onLine; }
+    window.addEventListener('online', net);
+    window.addEventListener('offline', net);
+    net();
+    document.querySelectorAll('[data-reload]').forEach(function (a) { a.addEventListener('click', function (ev) { ev.preventDefault(); location.reload(); }); });
 })();

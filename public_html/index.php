@@ -9,6 +9,7 @@ if (PHP_SAPI === 'cli-server' && $path !== '/' && is_file(__DIR__ . $path) && !s
 }
 
 require __DIR__ . '/../app/bootstrap.php';
+security_headers();
 
 if ($path !== '/' && str_ends_with($path, '/')) {
     redirect('/' . trim($path, '/'), 301);
@@ -49,6 +50,39 @@ if (preg_match('#^/struk/(\d+)-([a-f0-9]{20})$#', $path, $sm)) {
         exit;
     }
     render('app/receipt', ['title' => 'Struk ' . $sale['sale_no'], 'paper' => '80'], ['sale' => $sale, 'public' => true], 200, 'app/receipt-layout');
+    exit;
+}
+
+// PWA aplikasi: manifest, service worker, dan halaman offline (publik, tanpa sesi).
+if ($path === '/app/manifest.webmanifest') {
+    header('Content-Type: application/manifest+json; charset=UTF-8');
+    header('Cache-Control: public, max-age=86400');
+    echo json_encode([
+        'name' => 'Joinner POS', 'short_name' => 'Joinner', 'description' => 'POS dan inventory multi-cabang untuk bisnis tekstil.',
+        'lang' => 'id', 'dir' => 'ltr', 'id' => '/app/', 'start_url' => '/app/dashboard?source=pwa', 'scope' => '/app/', 'display' => 'standalone',
+        'background_color' => '#F7F8F6', 'theme_color' => '#0F2433', 'categories' => ['business', 'productivity'],
+        'icons' => [
+            ['src' => '/assets/img/icon-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
+            ['src' => '/assets/img/icon-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
+        ],
+        'shortcuts' => [
+            ['name' => 'POS Kasir', 'short_name' => 'POS', 'url' => '/app/sales/pos', 'icons' => [['src' => '/assets/img/icon-192.png', 'sizes' => '192x192']]],
+            ['name' => 'Stock Overview', 'short_name' => 'Stok', 'url' => '/app/inventory/overview', 'icons' => [['src' => '/assets/img/icon-192.png', 'sizes' => '192x192']]],
+            ['name' => 'Dashboard', 'url' => '/app/dashboard', 'icons' => [['src' => '/assets/img/icon-192.png', 'sizes' => '192x192']]],
+        ],
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    exit;
+}
+if ($path === '/app/sw.js') {
+    header('Content-Type: application/javascript; charset=UTF-8');
+    header('Cache-Control: no-cache');
+    header('Service-Worker-Allowed: /app/');
+    readfile(__DIR__ . '/assets/js/app-sw.js');
+    exit;
+}
+if ($path === '/app/offline') {
+    header('Cache-Control: no-cache');
+    render('app/offline', ['title' => 'Tidak ada koneksi — Joinner POS', 'path' => $path, 'noindex' => true], [], 200, 'auth/layout');
     exit;
 }
 

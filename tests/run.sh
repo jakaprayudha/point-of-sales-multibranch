@@ -13,7 +13,7 @@ source ./lib.sh
 [ -f "$JOINNER_CONFIG" ] || { echo "Buat config/config.test.php terlebih dahulu (lihat README)."; exit 2; }
 
 OLD="pos sales products users stock3 purch4"
-NEW="phase5 phase6 phase7"
+NEW="phase5 phase6 phase7 phase8"
 SUITES="${*:-$OLD $NEW}"
 
 # Server uji.
@@ -38,7 +38,7 @@ for s in $SUITES; do
     restore "$W/base.sql"
     case " $NEW " in *" $s "*)
         # Bangun ulang data demo bila ada migrasi atau generator yang lebih baru dari snapshot.
-        if [ -f "$W/seeded.sql" ] && [ -n "$(find "$ROOT/database" "$ROOT/app/DemoTransactions.php" -newer "$W/seeded.sql" -name '*.sql' -o -newer "$W/seeded.sql" -name 'DemoTransactions.php' | head -1)" ]; then
+        if [ -f "$W/seeded.sql" ] && [ -n "$(find "$ROOT/database" "$ROOT/app/DemoTransactions.php" "$ROOT/app/Company.php" -newer "$W/seeded.sql" \( -name "*.sql" -o -name DemoTransactions.php -o -name Company.php \) | head -1)" ]; then
             rm -f "$W/seeded.sql"
         fi
         if [ ! -f "$W/seeded.sql" ]; then

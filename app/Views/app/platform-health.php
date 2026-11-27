@@ -52,6 +52,13 @@ $root = System::root();
             <?php endforeach; ?>
         </ul>
         <?php endif; ?>
+        <?php if (Offsite::configured()): ?>
+        <form method="post" action="/app/platform/health" data-confirm="Kirim backup terbaru ke penyimpanan offsite?" style="margin-top:12px">
+            <?= csrf_field() ?><input type="hidden" name="action" value="offsite">
+            <button class="btn btn-ghost btn-sm" type="submit"<?= $backups ? '' : ' disabled' ?>><?= icon('swap') ?> Kirim backup terbaru ke offsite</button>
+            <small class="block muted"><?= e(Offsite::describe()) ?></small>
+        </form>
+        <?php else: ?><p class="small muted">Salinan offsite belum diatur. Isi <code>backup.offsite</code> di config.php (Cloudflare R2, AWS S3, Backblaze B2, Wasabi, atau MinIO) agar backup harian juga tersimpan di luar server.</p><?php endif; ?>
         <p class="form-section">Cron Jobs (cPanel)</p>
         <p class="small muted">Jalankan setiap hari, misalnya pukul 02:00. Cron membatalkan pesanan tanpa uang muka yang kedaluwarsa, mengirim ringkasan notifikasi, memperbarui ringkasan stok, membersihkan data sementara, lalu membuat backup.</p>
         <pre class="code-block" tabindex="0"><code>0 2 * * * php <?= e($root) ?>/database/cron.php --quiet</code></pre>

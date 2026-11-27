@@ -163,7 +163,7 @@ $timeline = [
     <?php if (!$any): ?><p class="muted"><?= in_array($s, ['received', 'rejected', 'cancelled'], true) ? 'Transfer sudah selesai.' : 'Menunggu tindakan dari ' . ($s === 'dispatched' ? e($t['to_name']) : e($t['from_name'])) . '.' ?></p><?php endif; ?>
 </section>
 <?php endif; ?>
-<script>
+<script nonce="<?= csp_nonce() ?>">
 document.querySelectorAll('[data-pick-sum]').forEach(function (box) {
     var out = box.querySelector('[data-pick-total]');
     function sum() {

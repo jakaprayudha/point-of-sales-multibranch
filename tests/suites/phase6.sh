@@ -165,13 +165,13 @@ get h '/app/finance/journal?range=30d&mode=detail&export=csv' >/dev/null
 TOT=$(grep '^TOTAL' $W/out.html)
 DR=$(echo "$TOT" | awk -F, '{print $7}'); CR=$(echo "$TOT" | awk -F, '{print $8}')
 check "CSV: total debit = kredit" "$DR" "$CR"
-FROM=$(date -v-29d +%Y-%m-%d)
+FROM=$(dshift "-29 days")
 SALES_CR=$(awk -F, '$5=="4101" {s+=$8} END {printf "%d", s}' $W/out.html)
 DBSUB=$(q "SELECT ROUND(SUM(subtotal)) FROM sales WHERE status='completed' AND created_at >= '$FROM'")
 check "Kredit Penjualan (4101) = Σ subtotal" "$SALES_CR" "$DBSUB"
 curl -s -b "$(jar h)" -o $W/jv.xlsx "$B/app/finance/journal?range=30d&export=xlsx"
 unzip -tq $W/jv.xlsx >/dev/null 2>&1 && ok "XLSX jurnal valid" || bad "XLSX jurnal"
-check "Ubah kode akun" "$(args=(); for k in cash bank receivable inventory payable customer_deposit sales sales_discount sales_return cogs inventory_adjustment cash_difference; do args+=("acct_$k=$(q "SELECT 1"))"); done; post h /app/finance/journal acct_cash=1-1100 acct_bank=1-1200 acct_receivable=1-1300 acct_inventory=1-1400 acct_payable=2-1100 acct_customer_deposit=2-1200 acct_sales=4-1000 acct_sales_discount=4-1100 acct_sales_return=4-1200 acct_cogs=5-1000 acct_inventory_adjustment=5-1100 acct_cash_difference=5-1200)" 303
+check "Ubah kode akun" "$(args=(); for k in cash bank receivable inventory payable customer_deposit sales sales_discount sales_return cogs inventory_adjustment cash_difference; do args+=("acct_$k=$(q "SELECT 1"))"); done; post h /app/finance/journal acct_cash=1-1100 acct_bank=1-1200 acct_receivable=1-1300 acct_inventory=1-1400 acct_payable=2-1100 acct_customer_deposit=2-1200 acct_sales=4-1000 acct_sales_discount=4-1100 acct_sales_return=4-1200 acct_cogs=5-1000 acct_inventory_adjustment=5-1100 acct_cash_difference=5-1200 acct_expense=6-1900 acct_loyalty=6-2100)" 303
 get h '/app/finance/journal?range=7d&export=csv' >/dev/null
 grep -q ',4-1000,' $W/out.html && ok "Kode akun baru dipakai di ekspor" || bad "kode akun"
 check "Kode akun tidak valid ditolak" "$(post h /app/finance/journal acct_cash='kas besar!' acct_bank=1)" 422

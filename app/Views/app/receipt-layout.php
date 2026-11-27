@@ -29,7 +29,7 @@
 </head>
 <body>
 <?= $content ?>
-<script>
+<script nonce="<?= csp_nonce() ?>">
     if (new URLSearchParams(location.search).has('print')) window.addEventListener('load', function () { window.print(); });
     // Cetak langsung ke printer thermal Bluetooth (ESC/POS) lewat Web Bluetooth (Chrome/Edge, HTTPS).
     (function () {
@@ -64,5 +64,6 @@
         });
     })();
 </script>
+<script src="<?= e(asset('js/print.js')) ?>" defer></script>
 </body>
 </html>

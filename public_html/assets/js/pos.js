@@ -29,6 +29,7 @@
         payments: [],         // [{method, amount}]
         customer: null,       // pelanggan terdaftar {id, name, group_id, credit_available, ...}
         voucher: null,        // {code, amount}
+        promo: { total: 0, applied: [], key: '' }, // promo otomatis dari server untuk isi keranjang (key = isi keranjang saat dihitung)
         busy: false
     };
     var groupParam = function () { return state.customer && state.customer.group_id ? 'group=' + state.customer.group_id : ''; };
@@ -504,14 +505,36 @@
         var subtotal = state.cart.reduce(function (s, l) { return s + l.total; }, 0);
         var discount = moneyInput($('discount'));
         var maxDiscount = Math.floor((subtotal * discountLimit + 50) / 100);
-        var voucher = state.voucher ? Math.min(state.voucher.amount, Math.max(0, subtotal - discount)) : 0;
-        var total = Math.max(0, subtotal - discount - voucher);
+        var promo = state.promo.key === promoKey() ? Math.min(state.promo.total, subtotal) : 0;
+        var voucher = state.voucher ? Math.min(state.voucher.amount, Math.max(0, subtotal - promo - discount)) : 0;
+        var total = Math.max(0, subtotal - promo - discount - voucher);
         var dp = order ? order.dp : 0;
         var paid = dp, cash = 0;
         state.payments.forEach(function (p) { paid += p.amount; if (p.method === 'cash') cash += p.amount; });
         var credit = 0;
         state.payments.forEach(function (p) { if (p.method === 'tempo') credit += p.amount; });
-        return { subtotal: subtotal, discount: discount, voucher: voucher, maxDiscount: maxDiscount, total: total, paid: paid, cash: cash, dp: dp, credit: credit, change: paid - total };
+        return { subtotal: subtotal, promo: promo, discount: discount, voucher: voucher, maxDiscount: maxDiscount, total: total, paid: paid, cash: cash, dp: dp, credit: credit, change: paid - total };
+    }
+    /** Isi keranjang untuk promo: [{v, q}] dengan q dalam meter (kain) atau pcs. */
+    function promoLines() {
+        return state.cart.map(function (l) {
+            var base = l.sell_mode === 'length' ? l.allocs.reduce(function (s, a) { return s + a.mm; }, 0) / 1000 : l.pcs;
+            return { v: l.variant_id, q: decimalStr(Math.round(base * 1000), 3) };
+        });
+    }
+    function promoKey() { return JSON.stringify(promoLines()) + '|' + (state.customer && state.customer.group_id || ''); }
+    var promoTimer = null;
+    /** Hitung ulang promo di server setelah keranjang berubah (offline: promo tidak berlaku kecuali keranjang sama dengan saat terakhir dihitung). */
+    function promoSoon() {
+        clearTimeout(promoTimer);
+        var key = promoKey();
+        if (!state.cart.length) { state.promo = { total: 0, applied: [], key: key }; return; }
+        if (!navigator.onLine || key === state.promo.key) return;
+        promoTimer = setTimeout(function () {
+            api('/app/sales/pos/promotions?lines=' + encodeURIComponent(JSON.stringify(promoLines())) + (groupParam() ? '&' + groupParam() : '')).then(function (data) {
+                if (data && !data.error && promoKey() === key) { state.promo = { total: data.total, applied: data.applied, key: key }; renderPay(); voucherSoon(); }
+            }, function () {});
+        }, 250);
     }
     function renderCart() {
         var cart = $('cart');
@@ -526,6 +549,7 @@
         $('cart-empty').hidden = state.cart.length > 0;
         $('cart-clear').hidden = !state.cart.some(function (l) { return !l.locked; });
         renderPay();
+        promoSoon();
     }
     $('cart').addEventListener('click', function (ev) {
         var b = ev.target.closest('[data-remove]');
@@ -551,8 +575,11 @@
         var t = totals(), m = b.dataset.method;
         var existing = state.payments.filter(function (p) { return p.method === m; })[0];
         if (!existing) {
-            // Nominal awal: sisa yang belum dibayar.
-            state.payments.push({ method: m, amount: Math.max(0, t.total - t.paid) });
+            // Nominal awal: sisa yang belum dibayar (poin: dibulatkan ke bawah ke kelipatan nilai poin dan dibatasi saldo).
+            var amt = Math.max(0, t.total - t.paid);
+            var lo = state.customer && state.customer.loyalty;
+            if (m === 'points' && lo) amt = Math.min(Math.floor(amt / lo.point_value), lo.points) * lo.point_value;
+            state.payments.push({ method: m, amount: amt });
         }
         renderPay();
         var input = document.querySelector('#pay-rows input[data-method="' + m + '"]');
@@ -584,6 +611,8 @@
         $('sum-subtotal').textContent = money(t.subtotal);
         $('sum-discount').textContent = t.discount ? '− ' + money(t.discount) : money(0);
         $('sum-total').textContent = money(t.total);
+        $('sum-promo-row').hidden = !t.promo;
+        if (t.promo) { $('sum-promo-label').textContent = state.promo.applied.map(function (a) { return a.name; }).join(', '); $('sum-promo').textContent = '− ' + money(t.promo); }
         $('sum-voucher-row').hidden = !state.voucher;
         if (state.voucher) { $('sum-voucher-label').textContent = 'Voucher ' + state.voucher.code; $('sum-voucher').textContent = '− ' + money(t.voucher); }
         // Tempo hanya untuk pelanggan terdaftar yang punya sisa limit kredit.
@@ -592,6 +621,15 @@
         if (creditBtn) creditBtn.hidden = !canCredit;
         if (!canCredit && state.payments.some(function (p) { return p.method === 'tempo'; })) {
             state.payments = state.payments.filter(function (p) { return p.method !== 'tempo'; });
+            keepInputs = false;
+        }
+        // Poin: pelanggan terdaftar dengan saldo minimal penukaran, dan hanya saat online.
+        var lo = state.customer && state.customer.loyalty;
+        var pointsBtn = document.querySelector('.pay-method[data-method="points"]');
+        var canPoints = !!(lo && lo.points >= lo.min_redeem && navigator.onLine);
+        if (pointsBtn) { pointsBtn.hidden = !canPoints; if (lo) pointsBtn.textContent = 'Poin (' + lo.points + ')'; }
+        if (!canPoints && state.payments.some(function (p) { return p.method === 'points'; })) {
+            state.payments = state.payments.filter(function (p) { return p.method !== 'points'; });
             keepInputs = false;
         }
         if (!keepInputs) {
@@ -629,8 +667,19 @@
         else if (qrisMode && navigator.onLine && state.payments.some(function (p) { return p.method === 'qris' && p.amount > 0 && !(p.intent && p.intent.status === 'paid'); }))
             problem = 'Tampilkan QR dan tunggu pelanggan membayar QRIS.';
         else if (t.credit > 0 && state.customer && t.credit > state.customer.credit_available) problem = 'Tempo melebihi sisa limit kredit ' + money(state.customer.credit_available) + '.';
+        else if (pointsProblem()) problem = pointsProblem();
         $('pay-btn').disabled = problem !== '';
         showError(problem.trim());
+    }
+    /** Validasi pembayaran poin di sisi kasir (server memeriksa ulang saat checkout). */
+    function pointsProblem() {
+        var lo = state.customer && state.customer.loyalty, pp = state.payments.filter(function (p) { return p.method === 'points'; })[0];
+        if (!pp || !pp.amount || !lo) return '';
+        if (pp.amount % lo.point_value) return 'Nominal poin harus kelipatan ' + money(lo.point_value) + ' (nilai 1 poin).';
+        var n = pp.amount / lo.point_value;
+        if (n < lo.min_redeem) return 'Minimal penukaran ' + lo.min_redeem + ' poin.';
+        if (n > lo.points) return 'Poin pelanggan hanya ' + lo.points + '.';
+        return '';
     }
     function showError(msg) {
         var el = $('pos-error');
@@ -733,6 +782,7 @@
             customer_name: state.customer ? state.customer.name : $('customer').value,
             customer_id: state.customer ? state.customer.id : 0,
             voucher_code: state.voucher ? state.voucher.code : '',
+            promotions: totals().promo > 0,
             discount: String(t.discount),
             lines: state.cart.filter(function (l) { return !l.locked; }).map(function (l) {
                 return {
@@ -771,7 +821,7 @@
                 if (data._status === 401) location.href = '/app/login';
                 return;
             }
-            $('done-title').textContent = 'Transaksi berhasil';
+            $('done-title').textContent = 'Transaksi berhasil' + (data.points_earned ? ' · +' + data.points_earned + ' poin' : '');
             $('done-offline').hidden = true;
             $('done-print').hidden = false;
             delete $('done-print').dataset.offline;
@@ -862,8 +912,11 @@
         $('cust-chip').hidden = !c;
         if (c) {
             custInput.value = c.name;
+            var lo = c.loyalty;
             $('cust-chip').innerHTML = '<span><b>' + esc(c.name) + '</b><small>' + esc([c.code, c.type, c.group].filter(Boolean).join(' · ')) +
-                (c.credit_limit ? ' · sisa limit tempo ' + money(c.credit_available) : '') + '</small></span>' +
+                (c.credit_limit ? ' · sisa limit tempo ' + money(c.credit_available) : '') +
+                (lo ? ' · ' + esc(lo.tier) + ' · ' + lo.points + ' poin (' + money(lo.points * lo.point_value) + ')' : '') +
+                (lo && lo.vouchers.length ? ' · voucher: ' + lo.vouchers.map(function (v) { return esc(v.code) + ' ' + money(v.value); }).join(', ') : '') + '</small></span>' +
                 '<button type="button" class="icon-btn sm" id="cust-clear" aria-label="Ganti pelanggan">×</button>';
             $('cust-clear').addEventListener('click', function () { setCustomer(null); custInput.value = ''; custInput.focus(); });
         }
@@ -898,7 +951,7 @@
         code = code || (state.voucher && state.voucher.code);
         if (!code) return;
         var t = totals();
-        api('/app/sales/pos/voucher?code=' + encodeURIComponent(code) + '&subtotal=' + Math.max(0, t.subtotal - t.discount)).then(function (data) {
+        api('/app/sales/pos/voucher?code=' + encodeURIComponent(code) + '&subtotal=' + Math.max(0, t.subtotal - t.promo - t.discount) + (state.customer ? '&customer=' + state.customer.id : '')).then(function (data) {
             if (data.error) { state.voucher = null; showError(data.error); renderPay(); return; }
             state.voucher = { code: data.code, amount: data.amount };
             renderPay();

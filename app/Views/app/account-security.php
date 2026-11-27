@@ -51,7 +51,7 @@ $required = $user['scope'] === 'company' && $user['company_id'] !== null && Sett
     </form>
 </section>
 <script src="<?= e(asset('js/qr.js')) ?>"></script>
-<script>(function () { var el = document.getElementById('totp-qr'); if (el && window.JoinnerQR) el.innerHTML = JoinnerQR.svg(el.dataset.uri, { ecc: 'M', scale: 5, label: 'QR login 2 langkah' }); })();</script>
+<script nonce="<?= csp_nonce() ?>">(function () { var el = document.getElementById('totp-qr'); if (el && window.JoinnerQR) el.innerHTML = JoinnerQR.svg(el.dataset.uri, { ecc: 'M', scale: 5, label: 'QR login 2 langkah' }); })();</script>
 <?php else: ?>
 <section class="panel">
     <div class="panel-head"><h2>Status</h2><span class="badge off">Belum aktif</span></div>

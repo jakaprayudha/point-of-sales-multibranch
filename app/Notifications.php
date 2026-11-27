@@ -115,6 +115,13 @@ final class Notifications
                     self::notify($companyId, self::locationAdmins((int) $t['to_branch_id'], $actor), 'transfer', "Transfer {$t['transfer_no']} dalam perjalanan", 'Terima barang saat tiba.', "/app/transfers/requests/$id", "trf-d:$id");
                 }
                 break;
+            case 'finance.closing_submitted':
+                $c = self::one('SELECT c.closing_date, b.name FROM daily_closings c JOIN branches b ON b.id = c.branch_id WHERE c.id = ?', [$id]);
+                if ($c) {
+                    self::notify($companyId, self::hoApprovers($companyId, $actor), 'closing', "Tutup harian {$c['name']} " . format_date($c['closing_date']), '',
+                        '/app/finance/closing?date=' . $c['closing_date'], "close:$id");
+                }
+                break;
             case 'transfers.receive':
                 $t = self::one('SELECT transfer_no, status FROM transfers WHERE id = ?', [$id]);
                 if ($t && $t['status'] === 'discrepancy') {
@@ -150,6 +157,16 @@ final class Notifications
                     $n += self::notify($cid, self::locationAdmins((int) $b['id']), 'stock', count($low) . " barang di bawah minimum di {$b['name']}", $names,
                         '/app/inventory/overview?filter=low', "low:{$b['id']}:$day");
                 }
+            }
+            // Cabang yang kemarin berjualan tetapi belum mengirim laporan tutup harian.
+            $yday = date('Y-m-d', clock() - 86400);
+            $stmt = db()->prepare("SELECT b.id, b.name FROM branches b WHERE b.company_id = ? AND b.type = 'branch' AND b.is_active = 1
+                AND EXISTS (SELECT 1 FROM sales s WHERE s.branch_id = b.id AND s.created_at >= ? AND s.created_at < ?)
+                AND NOT EXISTS (SELECT 1 FROM daily_closings c WHERE c.branch_id = b.id AND c.closing_date = ?)");
+            $stmt->execute([$cid, "$yday 00:00:00", "$day 00:00:00", $yday]);
+            foreach ($stmt->fetchAll() as $b) {
+                $n += self::notify($cid, self::locationAdmins((int) $b['id']), 'closing', "Laporan tutup {$b['name']} " . format_date($yday) . ' belum dikirim', '',
+                    '/app/finance/closing?date=' . $yday, "close-miss:{$b['id']}:$yday");
             }
             $stmt = db()->prepare("SELECT COUNT(*) AS n, COALESCE(SUM(amount - paid_amount), 0) AS v FROM receivables WHERE company_id = ? AND status = 'open' AND due_date < ?");
             $stmt->execute([$cid, $day]);

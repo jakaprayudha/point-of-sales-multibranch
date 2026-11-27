@@ -230,7 +230,7 @@ if ($path === '/app/sales/pos/qris' || preg_match('#^/app/sales/pos/qris/(\d+)(/
 }
 
 if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\d+)$#', $path, $vm) || $path === '/app/sales/pos/checkout'
-    || $path === '/app/sales/pos/customers' || $path === '/app/sales/pos/voucher') {
+    || $path === '/app/sales/pos/customers' || $path === '/app/sales/pos/voucher' || $path === '/app/sales/pos/promotions') {
     $user = Auth::user();
     if ($user === null) {
         json_response(['error' => 'Sesi berakhir. Silakan login kembali.'], 401);
@@ -264,11 +264,18 @@ if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\
     if ($path === '/app/sales/pos/voucher') {
         $subtotal = Num::parse((string) ($_GET['subtotal'] ?? '0'), 2) ?? '0';
         try {
-            $vd = Pricing::voucherDiscount($companyId, mb_substr((string) ($_GET['code'] ?? ''), 0, 30), $subtotal);
+            $vd = Pricing::voucherDiscount($companyId, mb_substr((string) ($_GET['code'] ?? ''), 0, 30), $subtotal, false, (int) ($_GET['customer'] ?? 0) ?: null);
             json_response(['ok' => true, 'code' => $vd['voucher']['code'], 'amount' => (int) $vd['amount'], 'description' => $vd['voucher']['description']]);
         } catch (PosError $ex) {
             json_response(['error' => $ex->getMessage()], 422);
         }
+    }
+    if ($path === '/app/sales/pos/promotions') {
+        // Pratinjau promo otomatis untuk keranjang: [{v: variant_id, q: jumlah dalam meter/pcs}].
+        $groupId = (int) ($_GET['group'] ?? 0);
+        $groupId = $groupId > 0 && Customers::findGroup($companyId, $groupId) ? $groupId : null;
+        $in = json_decode((string) ($_GET['lines'] ?? '[]'), true);
+        json_response(Pos::promoPreview($companyId, $branchId, $groupId, is_array($in) ? array_slice($in, 0, 100) : []));
     }
     if ($method !== 'POST') {
         json_response(['error' => 'Metode tidak didukung.'], 405);

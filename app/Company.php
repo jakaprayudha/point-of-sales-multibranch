@@ -30,10 +30,11 @@ final class Company
         'customers.*',
         'finance.cash.manage',
         'finance.receivables.manage',
+        'finance.expenses.manage', 'finance.closing.manage',
         'transfers.*',
         'inventory.overview.view', 'inventory.ledger.view', 'inventory.rolls.view', 'inventory.reservations.view', 'inventory.opname.manage',
         'purchasing.requests.manage',
-        'reports.sales.view', 'reports.inventory.view',
+        'reports.sales.view', 'reports.inventory.view', 'reports.staff.view',
         'inventory.forecast.view',
     ];
 
@@ -42,8 +43,8 @@ final class Company
         'overview.cabang.view',
         'products.catalog.view', 'products.variants.view',
         'sales.pos.manage', 'sales.history.view', 'sales.orders.view', 'sales.returns.view', 'sales.sync.view',
-        'finance.cash.manage',
-        'customers.list.view',
+        'finance.cash.manage', 'finance.closing.view',
+        'customers.list.view', 'customers.loyalty.view', 'reports.staff.view',
     ];
 
     /** Sales: pelanggan dan pesanan. */
@@ -52,6 +53,7 @@ final class Company
         'products.catalog.view', 'products.variants.view',
         'sales.orders.manage', 'sales.history.view',
         'customers.*',
+        'reports.staff.view',
     ];
 
     /** Admin Gudang: pembelian dan stok di gudangnya. */
@@ -63,6 +65,7 @@ final class Company
         'warehouse.*',
         'transfers.*',
         'reports.inventory.view',
+        'finance.expenses.manage',
     ];
 
     /** Jenis lokasi: 'store' (cabang penjualan) atau 'warehouse' (gudang). */

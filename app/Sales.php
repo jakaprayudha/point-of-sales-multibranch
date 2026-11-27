@@ -115,6 +115,7 @@ final class Sales
                 $pdo->prepare('UPDATE vouchers SET used_count = GREATEST(used_count - 1, 0) WHERE company_id = ? AND code = ?')->execute([$sale['company_id'], $sale['voucher_code']]);
             }
             self::returnStock($sale, $saleId, null, 'sales_void', 'sale_void', (int) $user['id']);
+            Loyalty::onVoid((int) $user['company_id'], $sale, (int) $user['id']);
             $pdo->prepare("UPDATE sales SET status = 'void', voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?")
                 ->execute([now(), $user['id'], mb_substr($reason, 0, 255), $saleId]);
             $pdo->commit();
@@ -269,9 +270,12 @@ final class Sales
             $stmt = $pdo->prepare('SELECT COALESCE(SUM(refund_amount), 0) FROM sales_returns WHERE sale_id = ?');
             $stmt->execute([$saleId]);
             $alreadyRefunded = (string) $stmt->fetchColumn();
-            $maxRefund = bcsub($sale['total'], $alreadyRefunded, 2);
+            // Bagian yang dibayar dengan poin dikembalikan sebagai poin, bukan uang.
+            $valueReturned = $refund;
+            [$refund, $pointsBack] = Loyalty::returnSplit($sale, $refund);
+            $maxRefund = bcsub(bcsub($sale['total'], Loyalty::paidWithPoints((int) $sale['id']), 2), $alreadyRefunded, 2);
             if (bccomp($refund, $maxRefund, 2) > 0) {
-                $refund = $maxRefund;
+                $refund = bccomp($maxRefund, '0', 2) > 0 ? $maxRefund : '0.00';
             }
             // Penjualan tempo: retur memotong piutang yang belum dibayar.
             if ($method === Pos::CREDIT) {
@@ -326,8 +330,9 @@ final class Sales
                     }
                 }
             }
+            $points = Loyalty::onReturn((int) $user['company_id'], $sale, $returnId, $valueReturned, $pointsBack, (int) $user['id']);
             $pdo->commit();
-            return ['return_id' => $returnId, 'return_no' => $returnNo, 'refund' => $refund];
+            return ['return_id' => $returnId, 'return_no' => $returnNo, 'refund' => $refund, 'points_back' => $pointsBack, 'points_reversed' => $points];
         } catch (Throwable $ex) {
             $pdo->rollBack();
             throw $ex;
