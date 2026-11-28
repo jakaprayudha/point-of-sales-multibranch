@@ -91,6 +91,16 @@ $rowErrors = $form['row_errors'] ?? [];
                 </tbody>
             </table>
         </div>
+        <?php if (!empty($pendingPrices)): $skuById = array_column($existing['variants'] ?? [], 'sku', 'id'); ?>
+        <div class="note-box"><?= icon('clock') ?><span>Menunggu persetujuan:
+            <?php foreach ($pendingPrices as $vid => $fields): foreach ($fields as $field => $pr): ?>
+            <b class="mono"><?= e($skuById[$vid] ?? '') ?></b> <?= e(PriceApproval::FIELDS[$field]) ?> → <?= rp($pr['new_price']) ?>;
+            <?php endforeach; endforeach; ?> harga lama tetap berlaku sampai disetujui.</span></div>
+        <?php endif; ?>
+        <?php if (($priceLimit ?? null) !== null && $existing): ?>
+        <label class="field"><span class="label">Alasan perubahan harga (bila di atas <?= e(rtrim(rtrim(number_format($priceLimit, 2, ',', ''), '0'), ',')) ?>%)</span>
+            <input name="price_reason" maxlength="255" value="<?= e((string) ($form['price_reason'] ?? '')) ?>" placeholder="Contoh: harga beli naik dari supplier"></label>
+        <?php endif; ?>
         <p class="hint">Barcode kosong dibuat otomatis (EAN-13 internal). Varian tidak dihapus; nonaktifkan bila tidak dijual lagi agar riwayat tetap utuh.</p>
         </fieldset>
     </section>

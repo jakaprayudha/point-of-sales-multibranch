@@ -14,6 +14,7 @@ final class Approvals
         'pr' => ['Purchase request', 'clipboard', 'Semua PR dari cabang dan gudang.'],
         'opname' => ['Posting stock opname', 'check', 'Semua opname yang diajukan lokasi.'],
         'transfer' => ['Selisih transfer', 'truck', 'Transfer yang diterima dengan selisih.'],
+        'price' => ['Perubahan harga', 'percent', 'Perubahan harga jual di atas batas persen.'],
     ];
 
     /** @return array<string, array<int, array>> dokumen menunggu per jenis */
@@ -55,6 +56,12 @@ final class Approvals
                 $q("SELECT t.id, t.transfer_no, t.received_at, t.receive_note, fb.code AS from_code, tb.code AS to_code, u.name AS user_name
                     FROM transfers t JOIN branches fb ON fb.id = t.from_branch_id JOIN branches tb ON tb.id = t.to_branch_id LEFT JOIN users u ON u.id = t.received_by
                     WHERE t.company_id = ? AND t.status = 'discrepancy' ORDER BY t.received_at")),
+            'price' => array_map(fn ($r) => ['no' => $r['sku'], 'href' => '/app/products/catalog/' . $r['product_id'], 'at' => $r['requested_at'], 'where' => 'HO',
+                'by' => $r['user_name'], 'amount' => $r['new_price'], 'id' => (int) $r['id'], 'requested_by' => (int) $r['requested_by'],
+                'note' => PriceApproval::FIELDS[$r['field']] . ' ' . $r['product_name'] . ($r['color_name'] ? ' ' . $r['color_name'] : '') . ': ' . rp($r['old_price']) . ' → ' . rp($r['new_price'])
+                    . ' (' . ((float) $r['old_price'] > 0 ? ((float) $r['new_price'] >= (float) $r['old_price'] ? '+' : '−') . number_format(abs((float) $r['new_price'] - (float) $r['old_price']) / (float) $r['old_price'] * 100, 1, ',', '.') . '%' : 'baru') . ')'
+                    . ($r['reason'] ? ' · ' . $r['reason'] : '')],
+                PriceApproval::pending($companyId)),
         ];
     }
 

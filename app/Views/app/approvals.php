@@ -36,7 +36,16 @@ $v = fn (string $k) => (string) ($values[$k] ?? '');
                         <td class="small"><?= e((string) $p['note']) ?><?php if (!empty($p['blocked'])): ?><small class="block warn-text"><?= e($p['blocked']) ?></small><?php endif; ?></td>
                         <td class="num"><?= $p['amount'] !== null ? rp($p['amount']) : '—' ?></td>
                         <td class="nowrap">
-                            <?php if ($kind === 'void' && $edit): ?>
+                            <?php if ($kind === 'price' && $edit): ?>
+                            <?php if ($p['requested_by'] === (int) $user['id']): ?><small class="muted">Menunggu pengguna lain</small><?php else: ?>
+                            <form method="post" action="/app/admin/approvals" class="btn-row tight">
+                                <?= csrf_field() ?><input type="hidden" name="action" value="price"><input type="hidden" name="id" value="<?= (int) $p['id'] ?>">
+                                <input name="note" class="input-sm" maxlength="255" placeholder="Catatan (wajib untuk tolak)" aria-label="Catatan">
+                                <button class="btn btn-ghost btn-sm" name="decision" value="approve" type="submit">Setujui</button>
+                                <button class="btn btn-ghost btn-sm danger" name="decision" value="reject" type="submit">Tolak</button>
+                            </form>
+                            <?php endif; ?>
+                            <?php elseif ($kind === 'void' && $edit): ?>
                             <form method="post" action="<?= e($p['href']) ?>" class="btn-row tight">
                                 <?= csrf_field() ?><input type="hidden" name="back" value="approvals">
                                 <button class="btn btn-ghost btn-sm danger" name="action" value="void_approve" type="submit" data-confirm="Setujui void <?= e($p['no']) ?>? Stok dikembalikan."<?= !empty($p['blocked']) ? ' disabled' : '' ?>>Setujui</button>
@@ -79,6 +88,7 @@ $v = fn (string $k) => (string) ($values[$k] ?? '');
             <?= form_field('po_second_approval_limit', 'PO dua tingkat di atas (Rp)', 'text', $v('po_second_approval_limit'), $errors['po_second_approval_limit'] ?? null, ['inputmode' => 'numeric', 'maxlength' => 15, 'placeholder' => 'Kosong = satu persetujuan'], 'PO di atas nilai ini butuh dua Admin HO berbeda, termasuk PO yang dibuat kantor pusat.') ?>
             <?= form_field('void_approval_limit', 'Void transaksi di atas (Rp)', 'text', $v('void_approval_limit'), $errors['void_approval_limit'] ?? null, ['inputmode' => 'numeric', 'maxlength' => 15, 'placeholder' => 'Kosong = tanpa persetujuan'], 'Void oleh cabang di atas nilai ini diajukan ke kantor pusat. Isi 0 agar semua void perlu persetujuan; kosongkan bila tidak perlu.') ?>
             <?= form_field('adjust_limit_m', 'Koreksi / write-off roll lebih dari (meter)', 'text', $v('adjust_limit_m'), $errors['adjust_limit_m'] ?? null, ['inputmode' => 'decimal', 'maxlength' => 10, 'placeholder' => 'Kosong = tanpa batas'], 'Di atas batas ini, lokasi harus mengajukan stock opname yang diposting kantor pusat.') ?>
+            <?= form_field('price_approval_pct', 'Perubahan harga jual lebih dari (%)', 'text', $v('price_approval_pct'), $errors['price_approval_pct'] ?? null, ['inputmode' => 'decimal', 'maxlength' => 6, 'placeholder' => 'Kosong = tanpa persetujuan'], 'Naik atau turun. Harga lama tetap berlaku sampai disetujui pengguna lain (bukan pengaju).') ?>
             <?= form_field('adjust_limit_pcs', 'Koreksi stok satuan lebih dari (pcs)', 'text', $v('adjust_limit_pcs'), $errors['adjust_limit_pcs'] ?? null, ['inputmode' => 'numeric', 'maxlength' => 7, 'placeholder' => 'Kosong = tanpa batas']) ?>
             <?php if ($edit): ?><button class="btn btn-primary" type="submit"><?= icon('check') ?> Simpan aturan</button><?php endif; ?>
             </fieldset>

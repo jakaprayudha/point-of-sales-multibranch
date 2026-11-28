@@ -1,0 +1,10 @@
+# Teks yang sengaja tidak diterjemahkan di tampilan English (nama khas, istilah resmi). Satu teks per baris, persis.
+http://localhost:8099/katalog/kain-nusa
+SO/CABANG/2611/0001
+PO/CABANG/2611/0001
+TRF/CABANG/2611/0001
+INV/CABANG/2611/0001
+RTN/CABANG/2611/0001
+GRN/CABANG/2611/0001
+JHT/CABANG/2611/0001
+Example: Shopee Kain Nusantara

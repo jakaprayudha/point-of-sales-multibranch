@@ -59,6 +59,17 @@ try {
         $pp += PphFinal::remind((int) $cid);
     }
     $notes[] = "pengingat PPh final $pp";
+    $rb = 0;
+    if ((int) date('N', clock()) === 1) { // Senin: saran penyeimbangan stok (sekali per minggu, dedupe per minggu)
+        foreach (db()->query('SELECT id FROM companies WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+            $rb += Rebalance::notify((int) $cid);
+        }
+    }
+    $notes[] = "saran penyeimbangan stok $rb";
+    $notes[] = 'click & collect diproses ' . Collect::sweep();
+    $notes[] = 'marketplace tersinkron ' . Marketplace::syncAll();
+    $notes[] = 'peringatan pemantauan ' . Monitor::alert();
+    $notes[] = 'laporan terjadwal ' . CustomReports::sendDue();
     $notes[] = 'WhatsApp terkirim ' . Messaging::flush(500);
     if (class_exists('Snapshots')) {
         $s = Snapshots::rebuild();

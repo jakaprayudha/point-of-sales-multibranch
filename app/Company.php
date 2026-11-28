@@ -24,7 +24,7 @@ final class Company
 
     /** Admin Cabang: penjualan di cabangnya. */
     public const BRANCH_ADMIN_PERMISSIONS = [
-        'overview.cabang.view',
+        'overview.cabang.view', 'overview.attendance.manage',
         'products.catalog.view', 'products.variants.view', 'products.barcode.view',
         'sales.*',
         'customers.*',
@@ -40,25 +40,25 @@ final class Company
 
     /** Kasir: POS dan shift kasir. Void dan retur diproses Admin Cabang. */
     public const CASHIER_PERMISSIONS = [
-        'overview.cabang.view',
+        'overview.cabang.view', 'overview.attendance.view',
         'products.catalog.view', 'products.variants.view',
-        'sales.pos.manage', 'sales.history.view', 'sales.orders.view', 'sales.returns.view', 'sales.sync.view',
+        'sales.pos.manage', 'sales.history.view', 'sales.orders.view', 'sales.returns.view', 'sales.sync.view', 'sales.tailoring.manage',
         'finance.cash.manage', 'finance.closing.view',
         'customers.list.view', 'customers.loyalty.view', 'reports.staff.view',
     ];
 
     /** Sales: pelanggan dan pesanan. */
     public const SALES_PERMISSIONS = [
-        'overview.cabang.view',
+        'overview.cabang.view', 'overview.attendance.view',
         'products.catalog.view', 'products.variants.view',
-        'sales.orders.manage', 'sales.history.view',
+        'sales.orders.manage', 'sales.history.view', 'sales.tailoring.manage',
         'customers.*',
         'reports.staff.view',
     ];
 
     /** Admin Gudang: pembelian dan stok di gudangnya. */
     public const WAREHOUSE_ADMIN_PERMISSIONS = [
-        'overview.cabang.view',
+        'overview.cabang.view', 'overview.attendance.manage',
         'products.catalog.view', 'products.variants.view', 'products.barcode.view',
         'purchasing.*',
         'inventory.*',

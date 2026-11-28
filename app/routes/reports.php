@@ -82,3 +82,71 @@ if (preg_match('#^/app/reports/(sales|inventory|margin|branches)$#', $path, $rm)
     $canTarget = $item === 'branches' && $canManage && $user['scope'] === 'company';
     $appPage('reports', $title, compact('user', 'module', 'item', 'tabs', 'tab', 'f', 'spec', 'isSnapshot', 'cashiers', 'targets', 'targetMonth', 'canTarget', 'period', 'where'));
 }
+
+// ---------------------------------------------------------------- Laporan kustom & terjadwal
+if ($path === '/app/reports/custom' || preg_match('#^/app/reports/custom/(new|\d+)$#', $path, $cm)) {
+    [$user, $module, $companyId, $canManage] = $opsContext('reports', 'custom');
+    $id = isset($cm[1]) && ctype_digit($cm[1]) ? (int) $cm[1] : null;
+    $saved = $id ? CustomReports::find($companyId, $id) : null;
+    if ($id && (!$saved || ((int) $saved['user_id'] !== (int) $user['id'] && $user['scope'] !== 'company'))) {
+        $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
+    }
+    $mine = !$saved || (int) $saved['user_id'] === (int) $user['id'];
+    if ($method === 'POST') {
+        try {
+            $action = input('action');
+            if (!$canManage && $action !== 'preview') {
+                throw new PosError('Anda hanya dapat melihat laporan kustom.');
+            }
+            if ($action === 'save') {
+                if (!$mine) {
+                    throw new PosError('Hanya pemilik yang dapat mengubah laporan ini.');
+                }
+                $newId = CustomReports::save($user, $id, $_POST);
+                Audit::log('reports.custom_saved', $companyId, (int) $user['id'], 'saved_report', (string) $newId, ['name' => input('name'), 'schedule' => input('schedule')]);
+                flash('success', 'Laporan disimpan.');
+                redirect("/app/reports/custom/$newId");
+            } elseif ($action === 'send' && $saved) {
+                $r = CustomReports::send($saved);
+                Audit::log('reports.custom_sent', $companyId, (int) $user['id'], 'saved_report', (string) $id, $r);
+                flash('success', "Laporan dikirim ke {$r['emails']} email dan {$r['phones']} nomor WhatsApp.");
+            } elseif ($action === 'delete' && $saved && $mine) {
+                db()->prepare('DELETE FROM saved_reports WHERE id = ?')->execute([$id]);
+                Audit::log('reports.custom_deleted', $companyId, (int) $user['id'], 'saved_report', (string) $id, ['name' => $saved['name']]);
+                flash('success', 'Laporan dihapus.');
+                redirect('/app/reports/custom');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+            $_SESSION['custom_old'] = $_POST;
+        }
+        redirect($id ? "/app/reports/custom/$id" . (isset($_POST['action']) && $_POST['action'] === 'save' ? '?edit=1' : '') : '/app/reports/custom/new');
+    }
+    if ($path === '/app/reports/custom') {
+        $rows = CustomReports::list($companyId, (int) $user['id'], $user['scope'] === 'company');
+        $appPage('custom-reports', $module['label'], compact('user', 'module', 'canManage', 'rows'));
+    }
+    // Builder (baru/ubah) dan tampilan hasil.
+    $old = $_SESSION['custom_old'] ?? null;
+    unset($_SESSION['custom_old']);
+    $form = $old ?? ($saved ? $saved['def'] + ['name' => $saved['name'], 'schedule' => $saved['schedule'], 'schedule_day' => $saved['schedule_day'], 'schedule_hour' => $saved['schedule_hour'],
+        'emails' => $saved['emails'], 'phones' => $saved['phones']] : array_intersect_key($_GET, array_flip(['base', 'range'])) + ['base' => 'sales:product', 'range' => 'mtd', 'schedule' => 'none', 'schedule_hour' => 7]);
+    $result = null;
+    $error = null;
+    try {
+        $def = CustomReports::clean($user, $form);
+        $result = CustomReports::run(Auth::profile((int) $user['id']), $def);
+    } catch (PosError $ex) {
+        $error = $ex->getMessage();
+    }
+    if ($saved && $result && in_array($_GET['export'] ?? '', ['csv', 'xlsx'], true)) {
+        $head = [$user['company_name'] . ' · ' . $saved['name'], 'Periode ' . format_date($result['f']['from']) . ' – ' . format_date($result['f']['to'])];
+        $fn = 'joinner-laporan-' . preg_replace('/[^a-z0-9]+/', '-', strtolower($saved['name']));
+        $_GET['export'] === 'csv' ? Export::csv($result['spec'], $fn, $head) : Export::xlsx($result['spec'], $fn, mb_substr($saved['name'], 0, 30), $head);
+    }
+    $module['crumb'] = $saved ? $saved['name'] : 'Laporan baru';
+    $edit = !$saved || isset($_GET['edit']);
+    $locations = array_filter($user['branches'], fn ($b) => true);
+    $categories = Catalog::categoryOptions($companyId);
+    $appPage('custom-report', $module['crumb'], compact('user', 'module', 'canManage', 'saved', 'form', 'result', 'error', 'edit', 'mine', 'locations', 'categories'));
+}

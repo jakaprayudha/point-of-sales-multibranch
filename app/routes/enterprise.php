@@ -232,6 +232,27 @@ if ($path === '/app/admin/integrations') {
                 $k = Integrations::createKey($user, input('name'), (int) input('branch_id'));
                 Audit::log('company.api_key_created', $companyId, (int) $user['id'], 'api_key', (string) $k['id'], ['name' => input('name')]);
                 $newKey = $k['key'];
+            } elseif (in_array($action, ['mp_add', 'mp_sync', 'mp_toggle', 'mp_delete'], true)) {
+                if ($action === 'mp_add') {
+                    $id = Marketplace::save($user, $_POST);
+                    Audit::log('company.marketplace_added', $companyId, (int) $user['id'], 'marketplace', (string) $id, ['driver' => input('driver'), 'shop_id' => input('shop_id')]);
+                    $r = Marketplace::sync(Marketplace::find($companyId, $id), true);
+                    flash($r['ok'] ? 'success' : 'error', $r['ok'] ? 'Koneksi marketplace tersimpan dan tersinkron.' : 'Koneksi tersimpan, tetapi sinkron gagal: ' . $r['error']);
+                } else {
+                    $conn = Marketplace::find($companyId, (int) input('id')) ?? throw new PosError('Koneksi tidak ditemukan.');
+                    if ($action === 'mp_sync') {
+                        $r = Marketplace::sync($conn, true);
+                        flash($r['ok'] ? 'success' : 'error', $r['ok'] ? "Sinkron selesai: {$r['orders']} pesanan baru, {$r['cancelled']} dibatalkan, {$r['stock']} SKU diperbarui stoknya." : 'Sinkron gagal: ' . $r['error']);
+                    } elseif ($action === 'mp_toggle') {
+                        db()->prepare('UPDATE marketplace_connections SET is_active = 1 - is_active WHERE id = ?')->execute([$conn['id']]);
+                        flash('success', $conn['is_active'] ? 'Koneksi dijeda.' : 'Koneksi diaktifkan.');
+                    } else {
+                        db()->prepare('DELETE FROM marketplace_connections WHERE id = ?')->execute([$conn['id']]);
+                        Audit::log('company.marketplace_removed', $companyId, (int) $user['id'], 'marketplace', (string) $conn['id'], ['label' => $conn['label']]);
+                        flash('success', 'Koneksi dihapus. Pesanan yang sudah masuk tetap ada.');
+                    }
+                }
+                redirect('/app/admin/integrations#marketplace');
             } elseif ($action === 'revoke') {
                 Integrations::revoke($companyId, (int) input('id'));
                 Audit::log('company.api_key_revoked', $companyId, (int) $user['id'], 'api_key', input('id'));
@@ -257,13 +278,28 @@ if ($path === '/app/admin/integrations') {
                 if ($wa !== '' && !Messaging::normalize($wa)) {
                     throw new PosError('Nomor WhatsApp katalog tidak valid.');
                 }
+                $expiry = (int) input('collect_expiry_min');
+                if (input('collect_enabled') === '1' && ($expiry < 10 || $expiry > 1440)) {
+                    throw new PosError('Batas bayar click & collect 10–1440 menit.');
+                }
+                $collectOn = input('collect_enabled') === '1';
                 $changed = Settings::save($companyId, ['catalog_enabled' => input('catalog_enabled') === '1' ? '1' : '0', 'catalog_show_prices' => input('catalog_show_prices') === '1' ? '1' : '0',
-                    'catalog_show_stock' => $mode, 'catalog_whatsapp' => $wa, 'catalog_indexable' => input('catalog_indexable') === '1' ? '1' : '0'], (int) $user['id']);
+                    'catalog_show_stock' => $mode, 'catalog_whatsapp' => $wa, 'catalog_indexable' => input('catalog_indexable') === '1' ? '1' : '0',
+                    'collect_enabled' => $collectOn ? '1' : '0', 'collect_pay' => input('collect_pay') === '1' ? '1' : '0', 'collect_expiry_min' => (string) max(10, $expiry ?: 60)]
+                    + ($collectOn && Settings::get($companyId, 'collect_owner') === '' ? ['collect_owner' => (string) $user['id']] : []), (int) $user['id']);
                 if ($changed) {
                     Audit::log('admin.catalog_updated', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
                 }
                 flash('success', 'Pengaturan katalog publik disimpan.');
                 redirect('/app/admin/integrations#katalog');
+            } elseif ($action === 'devices') {
+                $baud = (int) input('meter_baud');
+                if (!in_array($baud, [1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200], true)) {
+                    throw new PosError('Pilih kecepatan port meteran.');
+                }
+                Settings::save($companyId, ['meter_baud' => (string) $baud], (int) $user['id']);
+                flash('success', 'Pengaturan perangkat kasir disimpan.');
+                redirect('/app/admin/integrations#perangkat');
             } elseif ($action === 'whatsapp_test') {
                 if (!Messaging::send($companyId, input('phone'), 'Tes WhatsApp dari ' . $user['company_name'] . ' (Joinner POS).', 'test')) {
                     throw new PosError('Gateway belum diatur atau nomor tidak valid.');
@@ -298,7 +334,8 @@ if ($path === '/app/admin/integrations') {
     $baseUrl = rtrim((string) config('base_url', ''), '/') ?: ((isset($_SERVER['HTTPS']) ? 'https' : 'http') . '://' . ($_SERVER['HTTP_HOST'] ?? 'localhost'));
     $waLog = Messaging::recent($companyId);
     $waCfg = Settings::all($companyId);
-    $appPage('integrations', $module['label'], compact('user', 'module', 'keys', 'stores', 'orders', 'newKey', 'importResult', 'canManage', 'baseUrl', 'waLog', 'waCfg'));
+    $marketplaces = Marketplace::connections($companyId);
+    $appPage('integrations', $module['label'], compact('user', 'module', 'keys', 'stores', 'orders', 'newKey', 'importResult', 'canManage', 'baseUrl', 'waLog', 'waCfg', 'marketplaces'));
 }
 
 // ---------------------------------------------------------------- Purchase Returns (retur ke supplier)
@@ -1095,4 +1132,255 @@ if ($path === '/app/account/locale' && $method === 'POST') {
     Lang::set($lang);
     $back = (string) ($_POST['back'] ?? '/app/dashboard');
     redirect(preg_match('#^/app(/[A-Za-z0-9/_-]*)?$#D', $back) ? $back : '/app/dashboard');
+}
+
+// ---------------------------------------------------------------- Rekonsiliasi mutasi bank (HO)
+if ($path === '/app/finance/bank') {
+    [$user, $module, $companyId, $canManage] = $opsContext('finance', 'bank');
+    if ($user['scope'] !== 'company') {
+        $deny($user, $module);
+    }
+    if ($method === 'POST') {
+        try {
+            if (!$canManage) {
+                throw new PosError('Anda hanya dapat melihat rekonsiliasi bank.');
+            }
+            $action = (string) input('action');
+            if ($action === 'import') {
+                $f = $_FILES['file'] ?? null;
+                if (!$f || $f['error'] !== UPLOAD_ERR_OK || $f['size'] > 5 * 1024 * 1024) {
+                    throw new PosError('Pilih file CSV mutasi (maksimal 5 MB).');
+                }
+                $r = BankRecon::import($companyId, (int) $user['id'], (string) input('account'), (string) $f['name'], (string) file_get_contents($f['tmp_name']), (int) (input('year') ?: date('Y', clock())));
+                Audit::log('finance.bank_imported', $companyId, (int) $user['id'], 'bank_statement', (string) $r['id'], ['lines' => $r['lines'], 'skipped' => $r['skipped'], 'matched' => $r['matched']]);
+                flash('success', "{$r['lines']} baris mutasi diimpor" . ($r['skipped'] ? ", {$r['skipped']} sudah ada sebelumnya" : '') . ", {$r['matched']} cocok otomatis." . ($r['errors'] ? ' ' . count($r['errors']) . ' baris tidak terbaca.' : ''));
+            } elseif ($action === 'auto') {
+                $n = BankRecon::autoMatch($companyId, (int) $user['id']);
+                flash('success', "$n baris cocok otomatis.");
+            } elseif ($action === 'mdr') {
+                $v = str_replace(',', '.', trim((string) input('bank_mdr_pct')));
+                if (!is_numeric($v) || (float) $v < 0 || (float) $v > 10) {
+                    throw new PosError('Toleransi MDR 0–10%.');
+                }
+                Settings::save($companyId, ['bank_mdr_pct' => (string) (float) $v], (int) $user['id']);
+                flash('success', 'Toleransi MDR disimpan.');
+            } else {
+                $l = BankRecon::decide($user, (int) input('id'), $action, $_POST);
+                Audit::log('finance.bank_' . $action, $companyId, (int) $user['id'], 'bank_line', (string) $l['id'], ['key' => $l['match_key'], 'category' => $l['category'], 'amount' => $l['amount']]);
+                flash('success', ['match' => 'Mutasi dicocokkan.', 'ignore' => 'Mutasi ditandai.', 'unmatch' => 'Pencocokan dibatalkan.'][$action]);
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/finance/bank?' . http_build_query(array_intersect_key($_GET, array_flip(['status', 'account', 'range', 'from', 'to']))));
+    }
+    $f = Reports::filter($_GET + ['range' => '30d'], $user, array_map('intval', array_keys($user['branches'])));
+    $status = (string) ($_GET['status'] ?? 'unmatched');
+    $account = (string) ($_GET['account'] ?? '');
+    $lines = BankRecon::lines($companyId, $f['from'], $f['to'], $status, $account);
+    $summary = BankRecon::summary($companyId, $f['from'], $f['to']);
+    $candidates = BankRecon::candidatesFor($companyId, $lines);
+    $accounts = BankRecon::accounts($companyId);
+    $mdr = BankRecon::mdr($companyId);
+    $appPage('bank', $module['label'], compact('user', 'module', 'canManage', 'f', 'status', 'account', 'lines', 'summary', 'candidates', 'accounts', 'mdr'));
+}
+
+// ---------------------------------------------------------------- Penyeimbangan stok antarcabang (HO)
+if ($path === '/app/inventory/rebalance') {
+    [$user, $module, $companyId, $canManage] = $opsContext('inventory', 'rebalance');
+    // Admin lokasi: hanya melihat saran yang melibatkan lokasinya; membuat transfer dan mengubah aturan oleh kantor pusat.
+    $isHo = $user['scope'] === 'company';
+    $canManage = $canManage && $isHo;
+    if ($method === 'POST') {
+        try {
+            if (!$canManage) {
+                throw new PosError('Anda hanya dapat melihat saran.');
+            }
+            if (input('action') === 'params') {
+                $vals = [];
+                foreach (['rebalance_min_days', 'rebalance_target_days', 'rebalance_over_days'] as $k) {
+                    $v = (int) input($k);
+                    if ($v < 1 || $v > 365) {
+                        throw new PosError('Isi jumlah hari 1–365.');
+                    }
+                    $vals[$k] = (string) $v;
+                }
+                if (!((int) $vals['rebalance_min_days'] < (int) $vals['rebalance_target_days'] && (int) $vals['rebalance_target_days'] < (int) $vals['rebalance_over_days'])) {
+                    throw new PosError('Urutan hari harus: kurang < target < lebih.');
+                }
+                Settings::save($companyId, $vals, (int) $user['id']);
+                flash('success', 'Aturan penyeimbangan disimpan.');
+            } else {
+                $picked = [];
+                foreach ((array) ($_POST['pick'] ?? []) as $key => $on) {
+                    $picked[(string) $key] = (string) (($_POST['qty'] ?? [])[$key] ?? '');
+                }
+                $made = Rebalance::create($user, $picked);
+                flash('success', count($made) . ' permintaan transfer dibuat dan menunggu persetujuan lokasi asal.');
+                redirect('/app/transfers/requests');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/inventory/rebalance');
+    }
+    $rows = Rebalance::suggestions($companyId);
+    if (!$isHo) {
+        $rows = array_values(array_filter($rows, fn ($r) => isset($user['branches'][$r['from']]) || isset($user['branches'][$r['to']])));
+    }
+    $params = Rebalance::params($companyId);
+    $names = array_column(Portal::stores($companyId), 'name', 'id');
+    $appPage('rebalance', $module['label'], compact('user', 'module', 'canManage', 'rows', 'params', 'names'));
+}
+
+// ---------------------------------------------------------------- Order jahit / konveksi ringan
+if ($path === '/app/sales/tailoring' || preg_match('#^/app/sales/tailoring/(new|\d+)(/print)?$#', $path, $tm)) {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('sales', 'tailoring', 'store');
+    $id = isset($tm[1]) && ctype_digit($tm[1]) ? (int) $tm[1] : null;
+    if ($method === 'POST') {
+        try {
+            if (!$canManage) {
+                throw new PosError('Anda hanya dapat melihat order jahit.');
+            }
+            $branch = $user['branch'] ? Company::findBranch($companyId, (int) $user['branch']['id']) : null;
+            if (($tm[1] ?? '') === 'new') {
+                if (!$branch || Company::kind($branch['type']) !== 'store') {
+                    throw new PosError('Pilih cabang di topbar.');
+                }
+                $newId = Tailor::create($user, $branch, $_POST);
+                $t = Tailor::find($companyId, $newId, null);
+                Audit::log('sales.tailor_created', $companyId, (int) $user['id'], 'tailor_order', (string) $newId, ['order_no' => $t['order_no']]);
+                flash('success', "Order jahit {$t['order_no']} dibuat.");
+                redirect("/app/sales/tailoring/$newId");
+            }
+            $t = $id ? Tailor::find($companyId, $id, $scope) : null;
+            if (!$t) {
+                throw new PosError('Order tidak ditemukan.');
+            }
+            if (input('action') === 'advance') {
+                Tailor::advance($user, $t, input('to'), input('note'), input('tailor'));
+                Audit::log('sales.tailor_status', $companyId, (int) $user['id'], 'tailor_order', (string) $id, ['order_no' => $t['order_no'], 'from' => $t['status'], 'to' => input('to')]);
+                flash('success', 'Status: ' . Tailor::STATUS[input('to')] . '.');
+            } elseif (input('action') === 'link') {
+                Tailor::linkSale($companyId, $id, input('sale_no'), (int) $t['branch_id']);
+                flash('success', 'Struk ditautkan.');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+            if (($tm[1] ?? '') === 'new') {
+                $_SESSION['tailor_old'] = $_POST;
+                redirect('/app/sales/tailoring/new');
+            }
+        }
+        redirect($id ? "/app/sales/tailoring/$id" : '/app/sales/tailoring');
+    }
+    if (($tm[1] ?? '') === 'new') {
+        $old = $_SESSION['tailor_old'] ?? [];
+        unset($_SESSION['tailor_old']);
+        $module['crumb'] = 'Order baru';
+        $appPage('tailor-form', 'Order Jahit Baru', compact('user', 'module', 'canManage', 'old'));
+    }
+    if ($id) {
+        $t = Tailor::find($companyId, $id, $scope);
+        if (!$t) {
+            $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
+        }
+        if (!empty($tm[2])) {
+            render('app/tailor-print', ['title' => 'Order jahit ' . $t['order_no']], compact('t'), 200, 'app/doc-layout');
+            exit;
+        }
+        $module['crumb'] = $t['order_no'];
+        $appPage('tailor', $t['order_no'], compact('user', 'module', 'canManage', 't'));
+    }
+    $status = (string) ($_GET['status'] ?? 'open');
+    $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 60);
+    $rows = Tailor::list($companyId, $scope, $status, $q);
+    $counts = Tailor::counts($companyId, $scope);
+    $appPage('tailoring', $module['label'], compact('user', 'module', 'canManage', 'rows', 'status', 'q', 'counts'));
+}
+
+// ---------------------------------------------------------------- Absensi & jadwal
+if ($path === '/app/attendance' || $path === '/app/attendance/kiosk' || $path === '/app/attendance/kiosk/code' || $path === '/app/attendance/scan') {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('overview', 'attendance');
+    if ($path === '/app/attendance/scan') {
+        $result = null;
+        $error = null;
+        $b = (int) ($_GET['b'] ?? 0);
+        $c = (string) ($_GET['c'] ?? '');
+        if ($method === 'POST') {
+            try {
+                $result = Attendance::scan($user, $b, $c);
+                Audit::log($result['action'] === 'in' ? 'staff.clock_in' : 'staff.clock_out', $companyId, (int) $user['id'], 'branch', (string) $b, ['late' => $result['late']]);
+            } catch (PosError $ex) {
+                $error = $ex->getMessage();
+            }
+        }
+        $branchName = $user['branches'][$b]['name'] ?? null;
+        $appPage('attendance-scan', 'Absensi', compact('user', 'module', 'result', 'error', 'b', 'c', 'branchName'));
+    }
+    $branch = $user['branch'];
+    if ($path === '/app/attendance/kiosk' || $path === '/app/attendance/kiosk/code') {
+        if (!$canManage || !$branch) {
+            $deny($user, $module);
+        }
+        if ($path === '/app/attendance/kiosk/code') {
+            json_response(['url' => Attendance::scanUrl((int) $branch['id']), 'code' => Attendance::code((int) $branch['id']), 'ttl' => Attendance::WINDOW - clock() % Attendance::WINDOW,
+                'board' => array_map(fn ($r) => ['name' => $r['name'], 'in' => $r['att'] ? date('H.i', strtotime($r['att']['clock_in'])) : null, 'out' => $r['att'] && $r['att']['clock_out'] ? date('H.i', strtotime($r['att']['clock_out'])) : null,
+                    'late' => (int) ($r['att']['late_minutes'] ?? 0)], Attendance::board($companyId, (int) $branch['id'], today()))]);
+        }
+        render('app/attendance-kiosk', ['title' => 'Absensi ' . $branch['name']], ['branch' => $branch, 'url' => Attendance::scanUrl((int) $branch['id'])], 200, 'app/display-layout');
+        exit;
+    }
+    if ($method === 'POST') {
+        try {
+            $action = input('action');
+            if (!$canManage || (!$branch && !in_array($action, ['wage', 'rules'], true))) {
+                throw new PosError('Pilih lokasi di topbar. Jadwal dan koreksi dikelola admin lokasi.');
+            }
+            if ($action === 'schedule') {
+                $n = Attendance::saveWeek($user, (int) $branch['id'], (array) ($_POST['sch'] ?? []));
+                flash('success', "Jadwal disimpan ($n hari kerja).");
+            } elseif ($action === 'manual') {
+                Attendance::manual($user, (int) input('user_id'), (int) $branch['id'], input('date'), input('in'), input('out'), input('note'));
+                Audit::log('staff.attendance_corrected', $companyId, (int) $user['id'], 'user', input('user_id'), ['date' => input('date'), 'in' => input('in'), 'out' => input('out'), 'note' => input('note')]);
+                flash('success', 'Absensi dikoreksi.');
+            } elseif ($action === 'wage') {
+                if ($user['scope'] !== 'company') {
+                    throw new PosError('Upah diatur kantor pusat.');
+                }
+                Attendance::saveWage($user, (int) input('user_id'), input('daily_rate'), input('penalty'));
+                flash('success', 'Upah disimpan.');
+            } elseif ($action === 'rules') {
+                if ($user['scope'] !== 'company') {
+                    throw new PosError('Aturan absensi diatur kantor pusat.');
+                }
+                $g = (int) input('attendance_grace_min');
+                if ($g < 0 || $g > 120) {
+                    throw new PosError('Toleransi terlambat 0–120 menit.');
+                }
+                Settings::save($companyId, ['attendance_require_shift' => input('attendance_require_shift') === '1' ? '1' : '0', 'attendance_grace_min' => (string) $g], (int) $user['id']);
+                flash('success', 'Aturan absensi disimpan.');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/attendance?' . http_build_query(array_intersect_key($_GET, array_flip(['week', 'period', 'tab']))));
+    }
+    $tab = (string) ($_GET['tab'] ?? 'today');
+    $monday = date('Y-m-d', strtotime('monday this week', strtotime((string) ($_GET['week'] ?? today()))));
+    $period = preg_match('/^\d{4}-\d{2}$/D', (string) ($_GET['period'] ?? '')) ? (string) $_GET['period'] : date('Y-m', clock());
+    $me = Attendance::today((int) $user['id']);
+    $data = compact('user', 'module', 'canManage', 'tab', 'monday', 'period', 'me');
+    if ($canManage && $branch) {
+        $data['board'] = Attendance::board($companyId, (int) $branch['id'], today());
+        $data['staff'] = Attendance::staff($companyId, (int) $branch['id']);
+        $data['week'] = Attendance::week((int) $branch['id'], $monday);
+        $data['recap'] = Attendance::recap($companyId, (int) $branch['id'], $period);
+        if (($_GET['export'] ?? '') === 'csv') {
+            $spec = ['columns' => [['name', 'Nama', 'text'], ['roles', 'Peran', 'text'], ['days', 'Hari hadir', 'int'], ['hours', 'Jam kerja', 'text'], ['late', 'Menit terlambat', 'int'],
+                ['absent', 'Tidak hadir', 'int'], ['wage', 'Upah', 'money'], ['penalty', 'Potongan', 'money'], ['commission', 'Komisi', 'money'], ['total', 'Total', 'money']], 'rows' => $data['recap']];
+            Export::csv($spec, 'rekap-absensi-' . $branch['code'] . '-' . $period, []);
+        }
+    }
+    $appPage('attendance', $module['label'], $data);
 }

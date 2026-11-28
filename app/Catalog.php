@@ -331,6 +331,30 @@ final class Catalog
         $pdo = db();
         $now = now();
         $priceChanges = [];
+        // Persetujuan harga: perubahan di atas batas persen ditahan (harga lama tetap berlaku) dan diajukan.
+        $priceRequests = [];
+        $oldRoll = [];
+        if (PriceApproval::limit($companyId) !== null && $existingById) {
+            [$rin, $rids] = Reports::in(array_keys($existingById));
+            $st = $pdo->prepare("SELECT id, roll_price FROM product_variants WHERE id IN ($rin)");
+            $st->execute($rids);
+            $oldRoll = $st->fetchAll(PDO::FETCH_KEY_PAIR);
+        }
+        foreach ($variants as $i => $row) {
+            if (!$row['id'] || PriceApproval::limit($companyId) === null) {
+                continue;
+            }
+            $old = $existingById[$row['id']];
+            if (PriceApproval::needs($companyId, (string) $old['price'], (string) $row['price'])) {
+                $priceRequests[] = [(int) $row['id'], 'price', (string) $old['price'], (string) $row['price'], $row['sku']];
+                $variants[$i]['price'] = (string) $old['price'];
+            }
+            $or = $oldRoll[$row['id']] ?? null;
+            if ($row['roll_price'] !== null && $row['roll_price'] !== '' && PriceApproval::needs($companyId, $or !== null ? (string) $or : null, (string) $row['roll_price'])) {
+                $priceRequests[] = [(int) $row['id'], 'roll_price', (string) $or, (string) $row['roll_price'], $row['sku']];
+                $variants[$i]['roll_price'] = (string) $or;
+            }
+        }
         // Ikut transaksi luar bila ada (impor data menjalankan banyak produk dalam satu transaksi).
         $own = !$pdo->inTransaction();
         if ($own) {
@@ -382,6 +406,9 @@ final class Catalog
                             $row['pattern'] ?: null, $row['grade'] ?: null, $row['price'], $row['is_active'], $now, $now]);
                 }
             }
+            foreach ($priceRequests as [$vid, $field, $from, $to]) {
+                PriceApproval::request($companyId, $vid, $field, $from, $to, (int) $user['id'], (string) ($in['price_reason'] ?? ''));
+            }
             if ($photoData) {
                 $path = self::storePhoto($companyId, $photoData);
                 $pdo->prepare('UPDATE products SET photo_path = ? WHERE id = ?')->execute([$path, $id]);
@@ -401,7 +428,8 @@ final class Catalog
             }
             throw $ex;
         }
-        return ['errors' => [], 'row_errors' => [], 'id' => $id, 'price_changes' => $priceChanges, 'variants' => $variants];
+        return ['errors' => [], 'row_errors' => [], 'id' => $id, 'price_changes' => $priceChanges, 'variants' => $variants,
+            'price_requests' => array_map(fn ($r) => ['sku' => $r[4], 'field' => $r[1], 'from' => $r[2], 'to' => $r[3]], $priceRequests)];
     }
 
     /** Nomor urut atomik per perusahaan (untuk barcode internal). */

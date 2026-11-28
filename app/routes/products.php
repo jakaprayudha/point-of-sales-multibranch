@@ -121,7 +121,8 @@ if (preg_match('#^/app/products/catalog/(new|\d+)$#', $path, $pm)) {
             foreach ($result['price_changes'] as $pc) {
                 Audit::log('products.price_changed', $companyId, (int) $user['id'], 'product', (string) $result['id'], $pc);
             }
-            flash('success', 'Produk ' . input('name') . ' tersimpan.' . ($result['price_changes'] ? ' ' . count($result['price_changes']) . ' perubahan harga dicatat.' : ''));
+            flash('success', 'Produk ' . input('name') . ' tersimpan.' . ($result['price_changes'] ? ' ' . count($result['price_changes']) . ' perubahan harga dicatat.' : '')
+                . ($result['price_requests'] ? ' ' . count($result['price_requests']) . ' perubahan harga di atas batas menunggu persetujuan; harga lama tetap berlaku.' : ''));
             redirect('/app/products/catalog/' . $result['id']);
         }
         // Tampilkan kembali isian pengguna beserta error.
@@ -138,8 +139,10 @@ if (preg_match('#^/app/products/catalog/(new|\d+)$#', $path, $pm)) {
     $stock = $existing ? Catalog::stockByLocation((int) $existing['id']) : [];
     $locations = $user['branches'];
     $module = $module + ['crumb' => $existing ? $existing['name'] : 'Produk baru'];
+    $pendingPrices = $existing ? PriceApproval::forVariants($companyId, array_map(fn ($v) => (int) $v['id'], $existing['variants'] ?? [])) : [];
+    $priceLimit = PriceApproval::limit($companyId);
     $appPage('product-form', $existing ? $existing['name'] : 'Produk Baru',
-        compact('user', 'module', 'existing', 'form', 'result', 'categories', 'canManage', 'stock', 'locations'),
+        compact('user', 'module', 'existing', 'form', 'result', 'categories', 'canManage', 'stock', 'locations', 'pendingPrices', 'priceLimit'),
         $result['errors'] || $result['row_errors'] ? 422 : 200);
 }
 

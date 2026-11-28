@@ -28,6 +28,13 @@ $root = System::root();
     <div class="stat"><span class="ico-tile"><?= icon('chart') ?></span><div><small>PHP</small><strong><?= e(PHP_VERSION) ?></strong><em><?= e(php_sapi_name()) ?></em></div></div>
 </section>
 
+<?php $mon = Monitor::checks(); ?>
+<section class="panel" id="pemantauan">
+    <div class="panel-head"><h2>Pemantauan</h2><span class="badge <?= Monitor::healthy($mon) ? 'ok' : 'warn' ?>"><?= Monitor::healthy($mon) ? 'Sehat' : 'Ada masalah' ?></span></div>
+    <ul class="plain-list"><?php foreach ($mon as $mc): ?><li><span class="badge <?= $mc['ok'] ? 'ok' : 'warn' ?>"><?= $mc['ok'] ? 'OK' : '!' ?></span> <b><?= e($mc['label']) ?></b> · <?= e($mc['detail']) ?></li><?php endforeach; ?></ul>
+    <p class="muted small"><?php if (config('monitor_token', '') !== ''): ?>Daftarkan <span class="mono"><?= e(rtrim((string) config('base_url'), '/')) ?>/health?token=…</span> (token dari config <span class="mono">monitor_token</span>) di UptimeRobot/Better Stack: HTTP 200 = sehat, 503 = ada masalah, tidak menjawab = server mati.<?php else: ?>Isi <span class="mono">'monitor_token' => '…'</span> di config.php untuk mengaktifkan <span class="mono">/health</span> bagi pemantau uptime luar.<?php endif; ?> Cron mengirim email ke Super Admin bila backup, uji pulih, atau backup offsite gagal.</p>
+</section>
+
 <div class="dash-cols">
     <section class="panel">
         <div class="panel-head"><h2>Pemeriksaan</h2></div>

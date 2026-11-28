@@ -378,6 +378,28 @@
     function rollLeft(r) {
         return Math.round(parseFloat(r.remaining) * 1000) - (state.usedRoll[r.id] || 0);
     }
+    // Meteran kain digital (Web Serial): bacaan stabil mengisi kolom panjang item kain yang sedang dibuka.
+    var meter = null;
+    function meterReading(v, stable) {
+        var read = $('it-meter-read');
+        read.hidden = false;
+        read.textContent = T('Meteran: ') + String(v).replace('.', ',') + ' m' + (stable ? T(' (stabil)') : '');
+        if (!stable || !state.variant || state.variant.sell_mode !== 'length' || $('pos-item').hidden) return;
+        var uom = (document.querySelector('input[name=uom]:checked') || {}).value;
+        var val = uom === 'yd' ? Math.round(v / 0.9144 * 100) / 100 : v;
+        if ($('it-qty').value !== String(val).replace('.', ',')) {
+            $('it-qty').value = String(val).replace('.', ',');
+            $('it-qty').dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    }
+    function meterStart(ask) {
+        if (!window.JoinnerMeter || !JoinnerMeter.supported()) return;
+        var m = JoinnerMeter.create({ baud: +root.dataset.meterBaud || 9600, onReading: meterReading, onStatus: function (s) { var r = $('it-meter-read'); r.hidden = false; r.textContent = s; } });
+        m.connect(ask).then(function () { meter = m; $('it-meter').textContent = T('Meteran ✓'); }, function (e) { if (ask) showError(T('Meteran tidak terhubung: ') + e.message); });
+    }
+    $('it-meter').addEventListener('click', function () { if (!meter) meterStart(true); });
+    if (window.JoinnerMeter && JoinnerMeter.supported()) meterStart(false); // port yang pernah diizinkan tersambung otomatis
+
     function renderItem() {
         var v = state.variant, isLen = v.sell_mode === 'length';
         $('pos-hint').hidden = true;
@@ -412,6 +434,8 @@
             }).join('') : '<p class="muted">Tidak ada roll di cabang ini.</p>';
         }
         $('it-qty').value = '1';
+        $('it-meter').hidden = !(isLen && window.JoinnerMeter && JoinnerMeter.supported());
+        $('it-meter-read').hidden = !(isLen && meter);
         updateItem();
     }
     $('it-variants').addEventListener('click', function (ev) {
@@ -520,7 +544,7 @@
 
     function addToCart() {
         var d = draftLine();
-        if (d.error) { updateItem(); return; }
+        if ('error' in d) { updateItem(); return; } // termasuk error kosong: belum ada barang terpilih
         d.key = Date.now() + Math.random();
         state.cart.push(d);
         d.allocs.forEach(function (a) { state.usedRoll[a.roll_id] = (state.usedRoll[a.roll_id] || 0) + a.mm; });
@@ -532,6 +556,31 @@
     }
 
     // ------------------------------------------------------------ Keranjang & pembayaran
+    // Layar pelanggan: siarkan keadaan ke monitor kedua (BroadcastChannel) dan, untuk tablet terpisah, ke server.
+    var displayToken = root.dataset.display || '';
+    var displayChannel = displayToken && 'BroadcastChannel' in window ? new BroadcastChannel('joinner-display-' + displayToken) : null;
+    var displaySeq = 0, displayTimer = null, displayRemote = false;
+    function pushDisplay(phase, extra) {
+        if (!displayToken) return;
+        var t = totals();
+        var s = { phase: phase, seq: ++displaySeq, customer: state.customer ? state.customer.name : ($('customer').value || ''),
+            lines: state.cart.map(function (l) { return { label: l.label, text: l.text, total: l.total }; }),
+            subtotal: t.subtotal, discount: t.promo + t.discount + t.voucher, total: t.total, paid: t.paid, change: Math.max(0, t.change) };
+        if (extra) Object.keys(extra).forEach(function (k) { s[k] = extra[k]; });
+        if (displayChannel) displayChannel.postMessage(s);
+        if (!displayRemote || !navigator.onLine) return;
+        clearTimeout(displayTimer);
+        displayTimer = setTimeout(function () { api('/app/sales/pos/display', s).catch(function () {}); }, phase === 'cart' ? 400 : 0);
+    }
+    var displayBtn = $('display-open');
+    if (displayBtn) displayBtn.addEventListener('click', function () {
+        // Monitor kedua: jendela baru di PC ini. Tablet: buka alamat yang sama (relay server aktif setelah tombol ini dipakai).
+        displayRemote = true;
+        window.open('/layar/' + displayToken, 'joinner-display', 'popup,width=1024,height=768');
+        setTimeout(function () { pushDisplay(state.cart.length ? 'cart' : 'idle'); }, 800);
+        displayBtn.title = location.origin + '/layar/' + displayToken;
+    });
+
     function totals() {
         var subtotal = state.cart.reduce(function (s, l) { return s + l.total; }, 0);
         var discount = moneyInput($('discount'));
@@ -697,6 +746,7 @@
         $('sum-change-label').textContent = t.change < 0 ? T('Kurang') : T('Kembalian');
         $('sum-change').textContent = money(Math.abs(t.change));
         $('sum-change').parentNode.classList.toggle('short', t.change < 0);
+        pushDisplay('cart');
 
         var problem = '';
         if (!state.cart.length) problem = ' ';
@@ -738,6 +788,7 @@
         $('qris-ref').textContent = 'Ref ' + intent.ref + T(' · berlaku sampai ') + new Date(intent.expires_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
         $('qris-sim').hidden = intent.provider !== 'fake';
         $('qris').hidden = false;
+        pushDisplay('qris', { qr: intent.qr, amount: intent.amount });
         updateQrisStatus(intent);
         clearInterval(qrisTimer);
         qrisTimer = setInterval(function () {
@@ -773,6 +824,12 @@
     $('pay-rows').addEventListener('input', function (ev) {
         var p = qrisPayment();
         if (p && p.intent && ev.target.dataset.method === 'qris' && p.intent.amount !== p.amount && p.intent.status !== 'paid') delete p.intent;
+    });
+    $('done-bt').addEventListener('click', function () {
+        var b = $('done-bt'), label = b.textContent;
+        b.disabled = true; b.textContent = T('Mengirim ke printer…');
+        JoinnerBT.print(b.dataset.url).then(function () { b.textContent = T('Struk tercetak'); }, function (e) { b.textContent = label; showError(T('Gagal mencetak: ') + (e && e.message ? e.message : e)); })
+            .then(function () { b.disabled = false; setTimeout(function () { b.textContent = label; }, 2500); });
     });
     $('qris-close').addEventListener('click', function () { $('qris').hidden = true; clearInterval(qrisTimer); });
     $('qris-sim').addEventListener('click', function () {
@@ -849,9 +906,11 @@
                 $('done-offline').hidden = false;
                 $('done-total').textContent = money(t.total);
                 $('done-change').textContent = money(Math.max(0, t.change));
+                pushDisplay('done', { total: t.total, change: Math.max(0, t.change) });
                 // Struk sementara dari data perangkat; struk resmi tersedia setelah sinkron.
                 lastOffline = { no: no, at: new Date(), cart: state.cart.slice(), t: t, payments: state.payments.slice(), customer: payload.customer_name };
                 $('done-print').hidden = false;
+                $('done-bt').hidden = true;
                 $('done-print').dataset.offline = '1';
                 $('done-print').removeAttribute('href');
                 $('done').hidden = false;
@@ -873,7 +932,10 @@
             $('done-no').textContent = data.sale_no;
             $('done-total').textContent = money(toRupiah(data.total));
             $('done-change').textContent = money(toRupiah(data.change));
+            pushDisplay('done', { total: toRupiah(data.total), change: toRupiah(data.change) });
             $('done-print').href = data.receipt_url + '?print=1';
+            $('done-bt').hidden = !(window.JoinnerBT && JoinnerBT.supported());
+            $('done-bt').dataset.url = data.receipt_url + '/escpos';
             $('done').hidden = false;
             $('done-new').focus();
         }, function () {

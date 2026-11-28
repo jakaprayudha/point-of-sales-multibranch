@@ -295,6 +295,30 @@ if ($path === '/app/customers/list' || preg_match('#^/app/customers/list/(new|\d
                 }
                 redirect("/app/customers/list/{$customer['id']}#harga");
             }
+            if (in_array($action, ['portal_enable', 'portal_invite', 'portal_disable'], true) && $customer) {
+                try {
+                    if (!$canManage || $user['scope'] !== 'company') {
+                        throw new PosError('Akses portal pelanggan diatur kantor pusat.');
+                    }
+                    if ($action === 'portal_enable') {
+                        Settings::save($companyId, ['portal_enabled' => '1', 'portal_owner' => (string) $user['id']], (int) $user['id']);
+                        Audit::log('company.portal_enabled', $companyId, (int) $user['id'], 'settings', null, ['owner' => (int) $user['id']]);
+                        flash('success', 'Portal pelanggan aktif. Pesanan dari portal dicatat atas nama Anda.');
+                    } elseif ($action === 'portal_invite') {
+                        $r = Portal::invite($user, (int) $customer['id']);
+                        Audit::log('customers.portal_invited', $companyId, (int) $user['id'], 'customer', (string) $customer['id'], ['login' => $r['login'], 'sent' => $r['sent']]);
+                        $_SESSION['portal_link'] = $r['url'];
+                        flash('success', 'Tautan aktivasi dibuat' . ($r['sent'] ? ' dan dikirim lewat WhatsApp.' : '. Salin dan kirim ke pelanggan.'));
+                    } else {
+                        Portal::disable($companyId, (int) $customer['id']);
+                        Audit::log('customers.portal_disabled', $companyId, (int) $user['id'], 'customer', (string) $customer['id']);
+                        flash('success', 'Akses portal dinonaktifkan.');
+                    }
+                } catch (PosError $ex) {
+                    flash('error', $ex->getMessage());
+                }
+                redirect("/app/customers/list/{$customer['id']}#portal");
+            }
             if ($action === 'topup' && $customer) {
                 try {
                     $shift = $user['branch'] && Company::kind($user['branch']['type']) === 'store' ? Pos::openShift($user, (int) $user['branch']['id']) : null;

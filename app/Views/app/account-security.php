@@ -60,4 +60,21 @@ $required = $user['scope'] === 'company' && $user['company_id'] !== null && Sett
         <button class="btn btn-primary" type="submit"><?= icon('shield') ?> Aktifkan login 2 langkah</button></form>
 </section>
 <?php endif; ?>
+<section class="panel" id="passkey">
+    <div class="panel-head"><h2>Passkey (login tanpa password)</h2></div>
+    <p class="muted small">Login dengan sidik jari, wajah, atau PIN perangkat ini (atau kunci keamanan). Lebih aman dari password karena tidak bisa dicuri lewat situs palsu; login dengan passkey memenuhi kewajiban login 2 langkah.</p>
+    <?php $pks = Passkey::list((int) $user['id']); if ($pks): ?>
+    <ul class="plain-list"><?php foreach ($pks as $pk): ?>
+        <li class="row-between"><span><b translate="no"><?= e($pk['name']) ?></b> <small class="muted">dibuat <?= e(format_date($pk['created_at'])) ?> · terakhir dipakai <?= e(format_datetime($pk['last_used_at'])) ?></small></span>
+            <form method="post" action="/app/account/passkeys"><?= csrf_field() ?><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int) $pk['id'] ?>"><button class="link-btn" type="submit" data-confirm="Hapus passkey <?= e($pk['name']) ?>?">Hapus</button></form></li>
+    <?php endforeach; ?></ul>
+    <?php endif; ?>
+    <div class="inline-form" id="passkey-add" hidden>
+        <label class="sr-only" for="passkey-name">Nama passkey</label><input id="passkey-name" class="input-sm" maxlength="60" placeholder="Nama perangkat, mis. HP Andi">
+        <button type="button" class="btn btn-primary btn-sm" data-passkey-register data-csrf="<?= e(csrf_token()) ?>"><?= icon('shield') ?> Tambah passkey</button>
+    </div>
+    <p class="muted small" id="passkey-unsupported">Browser ini belum mendukung passkey.</p>
+    <p class="small" id="passkey-msg" role="status"></p>
+</section>
+<script src="<?= e(asset('js/passkey.js')) ?>" defer></script>
 </div>

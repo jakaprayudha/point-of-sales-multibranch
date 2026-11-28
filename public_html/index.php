@@ -86,8 +86,39 @@ if ($path === '/app/offline') {
     exit;
 }
 
+// Pemantauan untuk uptime monitor luar: /health?token=… (config monitor_token). 200 = sehat, 503 = ada masalah.
+if ($path === '/health') {
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex');
+    $tokenCfg = (string) config('monitor_token', '');
+    if ($tokenCfg === '' || !hash_equals($tokenCfg, (string) ($_GET['token'] ?? ''))) {
+        json_response(['ok' => false, 'error' => 'token'], 403);
+    }
+    $checks = Monitor::checks();
+    $healthy = Monitor::healthy($checks);
+    json_response(['ok' => $healthy, 'checks' => array_map(fn ($c) => ['check' => $c['key'], 'ok' => $c['ok'], 'detail' => $c['detail']], $checks), 'at' => now()], $healthy ? 200 : 503);
+}
+
+// Layar pelanggan kasir: /layar/{token} (halaman) dan /layar/{token}/state (JSON keadaan terakhir).
+if (preg_match('#^/layar/([A-Za-z0-9_-]{32})(/state)?$#', $path, $lm)) {
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex');
+    header('Referrer-Policy: no-referrer');
+    if (!empty($lm[2])) {
+        json_response(CustomerDisplay::load($lm[1]) ?? ['phase' => 'idle', 'at' => 0]);
+    }
+    render('app/display', ['title' => 'Layar pelanggan'], ['token' => $lm[1]], 200, 'app/display-layout');
+    exit;
+}
+
+// Portal pelanggan grosir (login pelanggan): /portal/{kode}/…
+if (preg_match('#^/portal/([a-z0-9-]{2,40})(?:/(aktivasi/[A-Za-z0-9_-]{20,64}|katalog|p/\d+|keranjang|pesanan|tagihan|logout))?$#', $path, $pm)) {
+    require __DIR__ . '/../app/routes/portal.php';
+    exit;
+}
+
 // Katalog publik untuk pelanggan grosir: /katalog/{kode}, /katalog/{kode}/p/{id}, /katalog/{kode}/foto/{id}.
-if (preg_match('#^/katalog/([a-z0-9-]{2,40})(?:/(p|foto)/(\d+))?$#', $path, $km)) {
+if (preg_match('#^/katalog/([a-z0-9-]{2,40})(?:/(p|foto)/(\d+)|/(ambil)|/pesanan/(\d+)-([a-f0-9]{20}))?$#', $path, $km)) {
     $co = PublicCatalog::company($km[1]);
     if (!$co) {
         render('404', ['title' => 'Katalog tidak ditemukan — Joinner POS', 'description' => '', 'path' => $path, 'noindex' => true], [], 404);
@@ -112,6 +143,88 @@ if (preg_match('#^/katalog/([a-z0-9-]{2,40})(?:/(p|foto)/(\d+))?$#', $path, $km)
         header('X-Robots-Tag: noindex');
     }
     $meta = ['title' => $co['name'] . ' — Katalog', 'company' => $co, 'cfg' => $cfgc, 'slug' => PublicCatalog::slug($co)];
+    // Click & collect: keranjang tamu di sesi, pesanan dengan cadangan stok, bayar QRIS.
+    $collect = Collect::enabled($cid);
+    if ($collect) {
+        start_session();
+        header('Cache-Control: private, no-store');
+        $meta['collect'] = true;
+        $bag = &$_SESSION['collect'][$cid];
+        $bag = is_array($bag ?? null) ? $bag + ['cart' => [], 'branch' => 0] : ['cart' => [], 'branch' => 0];
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST' && !csrf_valid()) {
+            http_response_code(419);
+            exit('Halaman kedaluwarsa. Muat ulang lalu coba lagi.');
+        }
+    }
+    if (!empty($km[5])) {
+        if (!$collect || !hash_equals(Collect::signature((int) $km[5]), $km[6]) || !($ord = Collect::sync($cid, (int) $km[5]))) {
+            render('404', ['title' => 'Pesanan tidak ditemukan', 'description' => '', 'path' => $path, 'noindex' => true], [], 404);
+            exit;
+        }
+        $intent = $ord['payment_intent_id'] ? Payments::find($cid, (int) $ord['payment_intent_id']) : null;
+        if ($intent && $intent['provider'] === 'fake' && ($_POST['simulate'] ?? '') === '1' && !config('production', false)) {
+            Payments::simulatePaid($intent);
+            redirect($path);
+        }
+        $waiting = $ord['status'] === 'open' && $intent && bccomp($ord['dp_amount'], $ord['subtotal'], 2) < 0;
+        $meta['refresh'] = $waiting ? 8 : ($ord['status'] === 'open' && !$ord['ready_at'] ? 60 : null);
+        render('catalog/order', ['title' => 'Pesanan ' . $ord['order_no'] . ' — ' . $co['name']] + $meta, ['o' => $ord, 'intent' => $intent], 200, 'catalog/layout');
+        exit;
+    }
+    if (!empty($km[4])) {
+        if (!$collect) {
+            render('404', ['title' => 'Halaman tidak ditemukan', 'description' => '', 'path' => $path, 'noindex' => true], [], 404);
+            exit;
+        }
+        $error = null;
+        if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+            if (($_POST['action'] ?? '') === 'remove') {
+                unset($bag['cart'][(int) ($_POST['variant'] ?? 0)]);
+                redirect($path);
+            }
+            if (RateLimit::tooMany('collect', ip_hash(), 5, 3600)) {
+                $error = 'Terlalu banyak pesanan dari perangkat ini. Coba lagi nanti atau hubungi toko.';
+            } else {
+                try {
+                    $r = Collect::create($co, $bag['cart'], (int) ($_POST['branch'] ?? 0), (string) ($_POST['name'] ?? ''), (string) ($_POST['phone'] ?? ''), (string) ($_POST['due_date'] ?? ''));
+                    RateLimit::hit('collect', ip_hash());
+                    $bag['cart'] = [];
+                    redirect($r['url']);
+                } catch (PosError $ex) {
+                    $error = $ex->getMessage();
+                }
+            }
+        }
+        $lines = [];
+        foreach ($bag['cart'] as $vid => $qty) {
+            $s = db()->prepare('SELECT v.id, v.sku, v.color_name, v.pattern, v.price, p.name, p.sell_mode FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ? AND v.company_id = ? AND v.is_active = 1');
+            $s->execute([(int) $vid, $cid]);
+            if ($v = $s->fetch()) {
+                $price = (string) Pricing::priceFor(Pricing::tiers($cid, (int) $bag['branch'] ?: (int) array_key_first(Portal::stores($cid)), null, (int) $vid), (string) $qty)['price'];
+                $lines[] = $v + ['qty' => $qty, 'unit_price' => $price, 'total' => round((float) $price * (float) $qty)];
+            }
+        }
+        render('catalog/collect', ['title' => 'Pesan & ambil — ' . $co['name']] + $meta, ['lines' => $lines, 'stores' => Portal::stores($cid), 'branch' => (int) $bag['branch'],
+            'error' => $error, 'pay' => Collect::mustPay($cid)], $error ? 422 : 200, 'catalog/layout');
+        exit;
+    }
+    if (($km[2] ?? '') === 'p' && $collect && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        $prod = PublicCatalog::product($cid, (int) $km[3]);
+        $added = 0;
+        if ($prod && isset(Portal::stores($cid)[(int) ($_POST['branch'] ?? 0)])) {
+            $bag['branch'] = (int) $_POST['branch'];
+            foreach ((array) ($_POST['qty'] ?? []) as $vid => $raw) {
+                $raw = str_replace(',', '.', trim((string) $raw));
+                $ok = array_filter($prod['variants'], fn ($x) => (int) $x['id'] === (int) $vid);
+                $qty = $prod['sell_mode'] === 'length' ? Num::parse($raw, 2) : (ctype_digit($raw) ? $raw : null);
+                if ($ok && $qty !== null && (float) $qty > 0 && (float) $qty <= 10000) {
+                    $bag['cart'][(int) $vid] = $qty;
+                    $added++;
+                }
+            }
+        }
+        redirect($added ? '/katalog/' . $meta['slug'] . '/ambil' : $path);
+    }
     if (($km[2] ?? '') === 'p') {
         $prod = PublicCatalog::product($cid, (int) $km[3]);
         if (!$prod) {

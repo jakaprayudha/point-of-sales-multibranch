@@ -7,7 +7,8 @@ declare(strict_types=1);
  * hutang supplier, dan target cabang. Semua memakai fungsi aplikasi sehingga stok dan ledger konsisten.
  *
  * Pemakaian:
- *   php database/seed-transactions.php --company=KODE_PERUSAHAAN [--days=90] [--seed=2026] [--force]
+ *   php database/seed-transactions.php --company=KODE_PERUSAHAAN [--days=90] [--seed=2026] [--at=HH:MM] [--force]
+ *   --at: buat data sampai jam itu hari ini (uji memakai 08:30 agar hasil tidak tergantung jam dijalankan)
  *
  * Perusahaan perlu minimal satu cabang, satu gudang, dan satu Admin HO aktif. Bila katalog kosong,
  * data demo produk dibuat dulu. Kasir, supervisor cabang, dan admin gudang demo dibuat bila belum ada.
@@ -21,7 +22,10 @@ require __DIR__ . '/../app/bootstrap.php';
 ini_set('memory_limit', '512M');
 set_time_limit(0);
 
-$opt = getopt('', ['company:', 'days::', 'seed::', 'force']);
+$opt = getopt('', ['company:', 'days::', 'seed::', 'at::', 'force']);
+if (isset($opt['at']) && preg_match('/^\d{1,2}:\d{2}$/D', (string) $opt['at'])) {
+    DemoTransactions::$now = strtotime(date('Y-m-d') . ' ' . $opt['at'] . ':00');
+}
 $code = strtoupper((string) ($opt['company'] ?? ''));
 $days = (int) ($opt['days'] ?? 90);
 $stmt = db()->prepare('SELECT id, name FROM companies WHERE code = ?');

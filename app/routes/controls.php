@@ -19,6 +19,15 @@ if ($path === '/app/admin/approvals') {
             $deny($user, $module);
         }
         $action = input('action');
+        if ($action === 'price') {
+            try {
+                $r = PriceApproval::decide($user, (int) input('id'), input('decision') === 'approve', input('note'));
+                flash('success', 'Perubahan harga ' . $r['sku'] . (input('decision') === 'approve' ? ' disetujui dan berlaku sekarang.' : ' ditolak.'));
+            } catch (PosError $ex) {
+                flash('error', $ex->getMessage());
+            }
+            redirect('/app/admin/approvals');
+        }
         if ($action === 'quick') {
             $changed = Settings::save($companyId, ['quick_approval' => input('quick_approval') === '1' ? '1' : '0'], (int) $user['id']);
             if ($changed) {

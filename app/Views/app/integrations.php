@@ -132,6 +132,55 @@ $orderStatus = ['open' => ['Menunggu diambil', 'warn'], 'completed' => ['Selesai
     <?php endif; ?>
 </section>
 
+<section class="panel" id="perangkat">
+    <div class="panel-head"><h2>Perangkat kasir</h2></div>
+    <p class="small muted">Meteran kain digital dengan port USB/serial dibaca langsung di POS (tombol <b>Meteran</b>, Chrome/Edge). Meteran mode keyboard tidak perlu diatur. Printer thermal Bluetooth dipakai dari layar "Transaksi berhasil" di HP/tablet (Chrome Android) dan diingat untuk transaksi berikutnya.</p>
+    <?php if ($canManage): ?>
+    <form method="post" action="/app/admin/integrations" class="inline-form"><?= csrf_field() ?><input type="hidden" name="action" value="devices">
+        <label>Kecepatan port meteran <select name="meter_baud"><?php foreach ([1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200] as $bd): ?><option<?= (int) (Settings::get((int) $user['company_id'], 'meter_baud') ?: 9600) === $bd ? ' selected' : '' ?>><?= $bd ?></option><?php endforeach; ?></select> baud</label>
+        <button class="btn btn-ghost btn-sm" type="submit">Simpan</button></form>
+    <?php endif; ?>
+</section>
+
+<section class="panel" id="marketplace">
+    <div class="panel-head"><h2>Marketplace (API langsung)</h2><span class="muted small">stok terkirim otomatis, pesanan siap kirim masuk sebagai Sales Order</span></div>
+    <?php if ($marketplaces): ?>
+    <div class="table-wrap"><table class="table compact">
+        <thead><tr><th>Toko</th><th>Lokasi stok</th><th class="num">SKU cocok</th><th>Sinkron terakhir</th><th></th></tr></thead>
+        <tbody><?php foreach ($marketplaces as $m): ?>
+        <tr><td><b><?= e($m['label']) ?></b><small class="block muted"><?= e(Marketplace::DRIVERS[$m['driver']]) ?> · shop <span class="mono"><?= e($m['shop_id']) ?></span><?= $m['is_active'] ? '' : ' · dijeda' ?></small></td>
+            <td><?= e($m['branch_name']) ?></td><td class="num"><?= (int) $m['mapped_count'] ?></td>
+            <td><?= e(format_datetime($m['last_sync_at'])) ?><?php if ($m['last_error']): ?><small class="block warn-text"><?= e($m['last_error']) ?></small><?php endif; ?>
+                <?php foreach (Marketplace::logs((int) $m['id'], 3) as $lg): ?><small class="block muted"><?= e(format_datetime($lg['created_at'])) ?> · <?= e($lg['message']) ?></small><?php endforeach; ?></td>
+            <td class="nowrap"><?php if ($canManage): ?>
+                <form method="post" action="/app/admin/integrations" class="btn-row tight"><?= csrf_field() ?><input type="hidden" name="id" value="<?= (int) $m['id'] ?>">
+                    <button class="btn btn-ghost btn-sm" name="action" value="mp_sync" type="submit">Sinkron sekarang</button>
+                    <button class="btn btn-ghost btn-sm" name="action" value="mp_toggle" type="submit"><?= $m['is_active'] ? 'Jeda' : 'Aktifkan' ?></button>
+                    <button class="btn btn-ghost btn-sm danger" name="action" value="mp_delete" type="submit" data-confirm="Hapus koneksi <?= e($m['label']) ?>?">Hapus</button></form>
+            <?php endif; ?></td></tr>
+        <?php endforeach; ?></tbody>
+    </table></div>
+    <?php endif; ?>
+    <?php if ($canManage): ?>
+    <details<?= $marketplaces ? '' : ' open' ?>><summary class="link-btn">Hubungkan toko marketplace</summary>
+    <form method="post" action="/app/admin/integrations" class="stack-form">
+        <?= csrf_field() ?><input type="hidden" name="action" value="mp_add">
+        <?= form_select('driver', 'Marketplace', Marketplace::DRIVERS, 'shopee') ?>
+        <?= form_select('channel', 'Kanal pesanan (TikTok Shop)', ['tiktok' => 'TikTok Shop', 'tokopedia' => 'Tokopedia'], 'tiktok') ?>
+        <?= form_field('label', 'Nama toko', 'text', '', null, ['maxlength' => 80, 'placeholder' => 'Contoh: Shopee Kain Nusantara']) ?>
+        <?= form_select('branch_id', 'Lokasi sumber stok & pemenuhan', array_map(fn ($b) => $b['name'], $user['branches']), '') ?>
+        <?= form_field('shop_id', 'Shop ID', 'text', '', null, ['required' => true, 'maxlength' => 60]) ?>
+        <?php foreach (Marketplace::CREDENTIAL_FIELDS as $drv => $fields): foreach ($fields as $k => $label): ?>
+        <?= form_field($drv . '_' . $k, $label . ' (' . Marketplace::DRIVERS[$drv] . ')', $k === 'partner_key' || $k === 'app_secret' || $k === 'access_token' ? 'password' : 'text', '', null, ['maxlength' => 500, 'autocomplete' => 'off']) ?>
+        <?php endforeach; endforeach; ?>
+        <?= form_field('base_url', 'Alamat API (kosong = produksi)', 'url', '', null, ['maxlength' => 160, 'placeholder' => 'https://partner.test-stable.shopeemobile.com']) ?>
+        <p class="muted small">Kredensial disimpan terenkripsi. SKU penjual di marketplace harus sama dengan SKU varian di Joinner. Kain dikirim dalam meter utuh.</p>
+        <button class="btn btn-primary btn-sm" type="submit">Simpan &amp; sinkron</button>
+    </form>
+    </details>
+    <?php endif; ?>
+</section>
+
 <section class="panel" id="katalog">
     <?php $catUrl = rtrim((string) config('base_url'), '/') . '/katalog/' . strtolower((string) db()->query('SELECT code FROM companies WHERE id = ' . (int) $user['company_id'])->fetchColumn()); ?>
     <div class="panel-head"><h2>Katalog publik</h2><span class="badge <?= $waCfg['catalog_enabled'] === '1' ? 'ok' : 'off' ?>"><?= $waCfg['catalog_enabled'] === '1' ? 'Aktif' : 'Nonaktif' ?></span></div>
@@ -144,6 +193,9 @@ $orderStatus = ['open' => ['Menunggu diambil', 'warn'], 'completed' => ['Selesai
         <?= form_select('catalog_show_stock', 'Tampilkan stok', PublicCatalog::STOCK_MODES, $waCfg['catalog_show_stock']) ?>
         <?= form_field('catalog_whatsapp', 'WhatsApp untuk pemesanan', 'tel', $waCfg['catalog_whatsapp'], null, ['placeholder' => '0812…', 'maxlength' => 20]) ?>
         <label class="check"><input type="checkbox" name="catalog_indexable" value="1"<?= $waCfg['catalog_indexable'] === '1' ? ' checked' : '' ?>> <span>Boleh muncul di mesin pencari</span></label>
+        <label class="check"><input type="checkbox" name="collect_enabled" value="1"<?= Settings::get((int) $user['company_id'], 'collect_enabled') === '1' ? ' checked' : '' ?>> <span>Click &amp; collect: pelanggan memesan dari katalog dan mengambil di cabang (stok dicadangkan)</span></label>
+        <label class="check"><input type="checkbox" name="collect_pay" value="1"<?= Settings::get((int) $user['company_id'], 'collect_pay') === '1' ? ' checked' : '' ?><?= Payments::enabled() ? '' : ' disabled' ?>> <span>Wajib bayar QRIS di muka<?= Payments::enabled() ? '' : ' (QRIS dinamis belum aktif: bayar di toko)' ?></span></label>
+        <?= form_field('collect_expiry_min', 'Batas waktu bayar (menit)', 'text', Settings::get((int) $user['company_id'], 'collect_expiry_min'), null, ['inputmode' => 'numeric', 'maxlength' => 4]) ?>
         <button class="btn btn-ghost btn-sm" type="submit">Simpan katalog</button>
     </form>
     <?php endif; ?>

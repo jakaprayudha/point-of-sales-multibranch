@@ -13,7 +13,7 @@ source ./lib.sh
 [ -f "$JOINNER_CONFIG" ] || { echo "Buat config/config.test.php terlebih dahulu (lihat README)."; exit 2; }
 
 OLD="pos sales products users stock3 purch4"
-NEW="phase5 phase6 phase7 phase8 phase9 phase10"
+NEW="phase5 phase6 phase7 phase8 phase9 phase10 phase11 i18n"
 SUITES="${*:-$OLD $NEW}"
 
 # Server uji.
@@ -43,7 +43,7 @@ for s in $SUITES; do
         fi
         if [ ! -f "$W/seeded.sql" ]; then
             q "UPDATE branches SET region='Jawa Barat' WHERE code IN ('BDG-01','GDG-PUSAT'); UPDATE branches SET region='DKI Jakarta' WHERE code='JKT-01'"
-            php "$ROOT/database/seed-transactions.php" --company=KAIN-NUSA --days=90 > /dev/null
+            php "$ROOT/database/seed-transactions.php" --company=KAIN-NUSA --days=90 --at=07:00 > /dev/null
             mysqldump ${TEST_MYSQL_ARGS:--uroot} --set-gtid-purged=OFF "$TEST_DB" > "$W/seeded.sql"
         fi
         restore "$W/seeded.sql"

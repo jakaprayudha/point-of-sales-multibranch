@@ -50,11 +50,13 @@ final class Lang
         if (self::$dict === null) {
             self::$dict = self::current() === 'en'
                 ? (require dirname(__DIR__) . '/lang/en.php') + (require dirname(__DIR__) . '/lang/en-js.php') : [];
+            // Pola dikelompokkan per 2 huruf awal literalnya agar tiap teks hanya dicoba ke sedikit pola.
             self::$patterns = [];
             foreach (self::$dict as $k => $v) {
-                if (str_contains($k, '{')) {
+                if (str_contains($k, '{n}') || str_contains($k, '{s}')) {
                     $re = '/^' . preg_replace(['/\\\\\{n\\\\\}/', '/\\\\\{s\\\\\}/'], ['([0-9][0-9.,]*)', '(.+?)'], preg_quote($k, '/')) . '$/uD';
-                    self::$patterns[] = [$re, $v];
+                    $prefix = mb_strtolower(mb_substr(preg_split('/\{[ns]\}/', $k)[0], 0, 2));
+                    self::$patterns[mb_strlen($prefix) === 2 ? $prefix : ''][] = [$re, $v];
                 }
             }
         }
@@ -73,11 +75,14 @@ final class Lang
 
     private static function pattern(string $text): ?string
     {
-        foreach (self::$patterns ?? [] as [$re, $en]) {
+        $bucket = mb_strtolower(mb_substr($text, 0, 2));
+        foreach (array_merge(self::$patterns[$bucket] ?? [], self::$patterns[''] ?? []) as [$re, $en]) {
             if (preg_match($re, $text, $m)) {
                 $i = 0;
+                // Teks tetap di dalam {s} (mis. "Semua lokasi") ikut diterjemahkan bila ada di kamus.
                 return preg_replace_callback('/\{[ns]\}/', function () use ($m, &$i) {
-                    return $m[++$i] ?? '';
+                    $v = $m[++$i] ?? '';
+                    return self::$dict[$v] ?? implode(' · ', array_map(fn ($x) => self::$dict[$x] ?? $x, explode(' · ', $v)));
                 }, $en);
             }
         }

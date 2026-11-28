@@ -229,6 +229,19 @@ if ($path === '/app/sales/pos/qris' || preg_match('#^/app/sales/pos/qris/(\d+)(/
     }
 }
 
+// Layar pelanggan: POS mengirim keadaan keranjang untuk tablet terpisah (monitor kedua memakai BroadcastChannel).
+if ($path === '/app/sales/pos/display' && $method === 'POST') {
+    $user = Auth::user();
+    if ($user === null || $user['branch'] === null || !Auth::can('sales.pos.view')) {
+        json_response(['error' => 'Sesi berakhir. Silakan login kembali.'], 401);
+    }
+    if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 40000) {
+        json_response(['error' => 'Data terlalu besar.'], 413);
+    }
+    CustomerDisplay::save(CustomerDisplay::token(), $user, json_input());
+    json_response(['ok' => true]);
+}
+
 if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\d+)$#', $path, $vm) || $path === '/app/sales/pos/checkout'
     || $path === '/app/sales/pos/customers' || $path === '/app/sales/pos/voucher' || $path === '/app/sales/pos/promotions' || preg_match('#^/app/sales/pos/exchange/\d+$#', $path)) {
     $user = Auth::user();
@@ -325,8 +338,11 @@ if ($path === '/app/finance/cash') {
         $action = input('action');
         if ($action === 'open' && !$shift) {
             $opening = Num::parse(str_replace('.', '', input('opening_cash')), 2);
+            $att = Settings::get((int) $user['company_id'], 'attendance_require_shift') === '1' ? Attendance::today((int) $user['id']) : true;
             if ($opening === null) {
                 $errors['opening_cash'] = 'Masukkan saldo awal kas, misalnya 500000.';
+            } elseif (!$att || (is_array($att) && ((int) $att['branch_id'] !== $branchId || $att['clock_out']))) {
+                $errors['opening_cash'] = 'Absen masuk dulu: pindai QR absensi di lokasi ini, lalu buka shift.';
             } else {
                 db()->prepare("INSERT INTO cashier_shifts (company_id, branch_id, user_id, status, opening_cash, opened_at) VALUES (?, ?, ?, 'open', ?, ?)")
                     ->execute([$user['company_id'], $branchId, $user['id'], $opening, now()]);

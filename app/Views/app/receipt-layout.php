@@ -31,39 +31,18 @@
 <?= $content ?>
 <script nonce="<?= csp_nonce() ?>">
     if (new URLSearchParams(location.search).has('print')) window.addEventListener('load', function () { window.print(); });
-    // Cetak langsung ke printer thermal Bluetooth (ESC/POS) lewat Web Bluetooth (Chrome/Edge, HTTPS).
-    (function () {
+    // Cetak langsung ke printer thermal Bluetooth (ESC/POS) lewat Web Bluetooth: lihat assets/js/btprint.js.
+    window.addEventListener('load', function () {
         var btn = document.getElementById('bt-print'), msg = document.getElementById('bt-msg');
         if (!btn) return;
-        if (!navigator.bluetooth) { btn.hidden = true; return; }
-        var SERVICES = ['000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
-        var cached = null;
-        function say(t) { msg.textContent = t; }
+        if (!window.JoinnerBT || !JoinnerBT.supported()) { btn.hidden = true; return; }
         btn.addEventListener('click', function () {
-            say('Menyiapkan struk…');
-            fetch(btn.dataset.url, { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (d) {
-                var bytes = Uint8Array.from(atob(d.escpos), function (c) { return c.charCodeAt(0); });
-                var get = cached ? Promise.resolve(cached) : navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: SERVICES })
-                    .then(function (dev) { return dev.gatt.connect(); })
-                    .then(function (srv) { return srv.getPrimaryServices(); })
-                    .then(function (svcs) {
-                        return Promise.all(svcs.map(function (s) { return s.getCharacteristics().catch(function () { return []; }); }));
-                    }).then(function (lists) {
-                        var ch = [].concat.apply([], lists).filter(function (c) { return c.properties.write || c.properties.writeWithoutResponse; })[0];
-                        if (!ch) throw new Error('Printer tidak menyediakan karakteristik tulis.');
-                        return (cached = ch);
-                    });
-                return get.then(function (ch) {
-                    var chain = Promise.resolve();
-                    for (var i = 0; i < bytes.length; i += 180) {
-                        (function (part) { chain = chain.then(function () { return ch.properties.writeWithoutResponse ? ch.writeValueWithoutResponse(part) : ch.writeValue(part); }); })(bytes.slice(i, i + 180));
-                    }
-                    return chain;
-                });
-            }).then(function () { say('Struk terkirim ke printer.'); }).catch(function (e) { say('Gagal mencetak: ' + (e && e.message ? e.message : e)); });
+            msg.textContent = 'Menyiapkan struk…';
+            JoinnerBT.print(btn.dataset.url).then(function () { msg.textContent = 'Struk terkirim ke printer.'; }, function (e) { msg.textContent = 'Gagal mencetak: ' + (e && e.message ? e.message : e); });
         });
-    })();
+    });
 </script>
+<script src="<?= e(asset('js/btprint.js')) ?>"></script>
 <script src="<?= e(asset('js/print.js')) ?>" defer></script>
 </body>
 </html>

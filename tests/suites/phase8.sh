@@ -72,7 +72,7 @@ grep -q "Laba bersih" $W/out.html && grep -q "Biaya operasional" $W/out.html && 
 
 echo "== Tutup harian"
 check "Halaman tutup harian (cabang)" "$(get r /app/finance/closing)" 200; noerr "Tutup harian tanpa error"
-grep -q "1 shift masih berjalan" $W/out.html && ok "Shift berjalan terdeteksi" || bad "shift berjalan"
+grep -q "1 shift masih berjalan" $W/out.html && ok "Shift berjalan terdeteksi" || { cp $W/out.html $W/closing-debug.html; bad "shift berjalan"; }
 post r "/app/finance/closing?date=$TODAY" date=$TODAY 'note=Coba' >/dev/null
 check "Kirim saat shift berjalan ditolak" "$(q "SELECT COUNT(*) FROM daily_closings WHERE branch_id=$BDG AND closing_date='$TODAY'")" 0
 EXP=$(expected $SH)

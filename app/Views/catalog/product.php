@@ -25,4 +25,16 @@ $wa = PublicCatalog::waLink((int) $meta['company']['id'], "Halo, saya ingin meme
         <?php endforeach; endif; ?>
     </tr><?php endforeach; ?></tbody>
 </table></div>
+<?php if (!empty($meta['collect']) && $p['stores']): ?>
+<form method="post" action="/katalog/<?= e($meta['slug']) ?>/p/<?= (int) $p['id'] ?>" class="panel collect-form">
+    <?= csrf_field() ?>
+    <h2>Pesan &amp; ambil di toko</h2>
+    <label class="field"><span class="label">Ambil di</span><select name="branch"><?php foreach ($p['stores'] as $s): ?><option value="<?= (int) $s['id'] ?>"<?= (int) ($_SESSION['collect'][(int) $meta['company']['id']]['branch'] ?? 0) === (int) $s['id'] ? ' selected' : '' ?>><?= e($s['name']) ?></option><?php endforeach; ?></select></label>
+    <div class="collect-qty"><?php foreach ($p['variants'] as $v): ?>
+        <label><span><?= e(trim(($v['color_name'] ?? '') . ' ' . ($v['pattern'] ?? '')) ?: $v['sku']) ?></span><input name="qty[<?= (int) $v['id'] ?>]" inputmode="decimal" class="num-input" size="5" placeholder="0"> <?= $unit ?></label>
+    <?php endforeach; ?></div>
+    <button class="btn btn-primary" type="submit"><?= icon('plus') ?> Masukkan keranjang</button>
+    <a class="btn btn-ghost" href="/katalog/<?= e($meta['slug']) ?>/ambil">Lihat keranjang (<?= count($_SESSION['collect'][(int) $meta['company']['id']]['cart'] ?? []) ?>)</a>
+</form>
+<?php endif; ?>
 <?php if ($mode !== 'none' && $p['stores']): ?><p class="small muted">Alamat cabang: <?= e(implode(' · ', array_map(fn ($s) => $s['name'] . ($s['address'] ? ' (' . $s['address'] . ')' : ''), $p['stores']))) ?></p><?php endif; ?>

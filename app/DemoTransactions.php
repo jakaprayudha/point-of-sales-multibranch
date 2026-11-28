@@ -18,6 +18,8 @@ final class DemoTransactions
     /** @var callable */
     private $log;
     private int $realNow;
+    /** Waktu "sekarang" untuk generator (null = time()); uji memakai jam tetap agar data tidak tergantung jam dijalankan. */
+    public static ?int $now = null;
 
     private array $ho;
     /** @var array<int, array> */
@@ -51,7 +53,7 @@ final class DemoTransactions
         $this->companyId = $companyId;
         $this->days = max(7, min(365, $days));
         $this->log = $log ?? fn (string $m) => null;
-        $this->realNow = time();
+        $this->realNow = self::$now ?? time();
         mt_srand($seed);
     }
 

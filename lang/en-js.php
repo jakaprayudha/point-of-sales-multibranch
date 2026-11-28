@@ -70,4 +70,11 @@ return [
     ' · sisa limit tempo ' => ' · remaining credit limit ',
     ' · voucher: ' => ' · voucher: ',
     '% (maks ' => '% (max ',
+    'Meteran: ' => 'Meter: ',
+    ' (stabil)' => ' (stable)',
+    'Meteran ✓' => 'Meter ✓',
+    'Meteran tidak terhubung: ' => 'Meter not connected: ',
+    'Mengirim ke printer…' => 'Sending to printer…',
+    'Struk tercetak' => 'Receipt printed',
+    'Gagal mencetak: ' => 'Print failed: ',
 ];

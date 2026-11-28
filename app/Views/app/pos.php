@@ -41,7 +41,7 @@
 <?php if ($js = Lang::jsDict()): ?><script type="application/json" id="i18n-js"><?= json_encode($js, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script><?php endif; ?>
 <div class="pos" id="pos"
      data-order='<?= $order ? e(json_encode(['id' => (int) $order['id'], 'no' => $order['order_no'], 'customer' => $order['customer_name'], 'dp' => (int) $order['dp_amount'], 'cart' => $order['cart']], JSON_UNESCAPED_UNICODE)) : '' ?>'
-     data-csrf="<?= e(csrf_token()) ?>"
+     data-csrf="<?= e(csrf_token()) ?>" data-meter-baud="<?= (int) (Settings::get((int) $user['company_id'], 'meter_baud') ?: 9600) ?>" data-display="<?= e(CustomerDisplay::token()) ?>"
      data-qris="<?= Payments::enabled() ? Payments::provider() : '' ?>"
      data-branch-id="<?= (int) $branch['id'] ?>" data-branch-code="<?= e($branch['code']) ?>" data-user-id="<?= (int) $user['id'] ?>"
      data-discount-limit="<?= $discountLimit ?>"
@@ -52,6 +52,7 @@
             <div><b><?= e($branch['name']) ?></b><small>Shift dibuka <?= e(format_datetime($shift['opened_at'])) ?> · <?= e($user['name']) ?></small></div></div>
         <a class="net-status" id="pos-net" href="/app/sales/sync" data-state="online" aria-live="polite"><i aria-hidden="true"></i><span id="pos-net-text">Online</span></a>
         <div class="pos-keys" aria-hidden="true"><kbd>F2</kbd> cari <kbd>Enter</kbd> tambah <kbd>F9</kbd> bayar</div>
+        <button type="button" class="btn btn-ghost btn-sm" id="display-open" title="Buka layar untuk pelanggan (monitor kedua atau tablet)"><?= icon('chart') ?> Layar pelanggan</button>
         <a class="btn btn-ghost btn-sm" href="/app/sales/history"><?= icon('receipt') ?> Riwayat</a>
         <a class="btn btn-ghost btn-sm" href="/app/finance/cash"><?= icon('cash') ?> Tutup shift</a>
     </header>
@@ -94,9 +95,11 @@
                         <label><input type="radio" name="uom" value="m"<?= Settings::get((int) $user['company_id'], 'default_uom') !== 'yd' ? ' checked' : '' ?>><span>Meter</span></label>
                         <label><input type="radio" name="uom" value="yd"<?= Settings::get((int) $user['company_id'], 'default_uom') === 'yd' ? ' checked' : '' ?>><span>Yard</span></label>
                         <button type="button" class="btn btn-ghost btn-sm" id="it-whole" title="Jual seluruh sisa roll terpilih">Satu roll</button>
+                        <button type="button" class="btn btn-ghost btn-sm" id="it-meter" hidden title="Baca panjang dari meteran kain digital (USB/serial)">Meteran</button>
                     </div>
                 </div>
                 <p class="pos-alloc" id="it-alloc" aria-live="polite"></p>
+                <p class="pos-meter muted small" id="it-meter-read" hidden aria-live="polite"></p>
                 <div class="pos-add">
                     <span id="it-line-total" class="pos-line-total">Rp 0</span>
                     <button type="button" class="btn btn-primary" id="it-add"><?= icon('plus') ?> Tambah ke keranjang</button>
@@ -173,11 +176,14 @@
             </dl>
             <div class="modal-actions">
                 <a class="btn btn-ghost" id="done-print" target="_blank" rel="noopener"><?= icon('receipt') ?> Cetak struk</a>
+                <button type="button" class="btn btn-ghost" id="done-bt" hidden><?= icon('receipt') ?> Printer Bluetooth</button>
                 <button type="button" class="btn btn-primary" id="done-new"><?= icon('plus') ?> Transaksi baru</button>
             </div>
         </div>
     </div>
 </div>
 <?php if (Payments::enabled()): ?><script src="<?= e(asset('js/qr.js')) ?>" defer></script><?php endif; ?>
+<script src="<?= e(asset('js/meter.js')) ?>" defer></script>
+<script src="<?= e(asset('js/btprint.js')) ?>" defer></script>
 <script src="<?= e(asset('js/pos.js')) ?>" defer></script>
 <?php endif; ?>

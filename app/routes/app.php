@@ -37,8 +37,9 @@ $requireAuth = function () use ($path): array {
         redirect('/app/account/password');
     }
     // Kebijakan perusahaan: pengguna kantor pusat wajib login 2 langkah.
-    if ($user['scope'] === 'company' && $user['company_id'] !== null && $path !== '/app/account/security'
-        && Settings::get((int) $user['company_id'], 'require_2fa') === '1' && !Totp::enabled((int) $user['id'])) {
+    // Login dengan passkey (verifikasi pengguna di perangkat) juga memenuhi kebijakan ini.
+    if ($user['scope'] === 'company' && $user['company_id'] !== null && !in_array($path, ['/app/account/security', '/app/account/passkeys', '/app/account/passkeys/options'], true)
+        && Settings::get((int) $user['company_id'], 'require_2fa') === '1' && !Totp::enabled((int) $user['id']) && empty($_SESSION['passkey'])) {
         flash('info', 'Perusahaan mewajibkan login 2 langkah untuk pengguna kantor pusat. Aktifkan dulu untuk melanjutkan.');
         redirect('/app/account/security');
     }
@@ -53,6 +54,60 @@ if ($method === 'POST' && !csrf_valid()) {
     }
     flash('error', 'Sesi form sudah berakhir. Silakan coba lagi.');
     redirect($path);
+}
+
+// ---- Passkey (WebAuthn): login tanpa password dan pengelolaan passkey akun.
+if ($path === '/app/login/passkey/options' || $path === '/app/login/passkey') {
+    if (Auth::check()) {
+        json_response(['ok' => true, 'redirect' => '/app/dashboard']);
+    }
+    if ($path === '/app/login/passkey/options') {
+        json_response(Passkey::loginOptions());
+    }
+    if ($method !== 'POST') {
+        json_response(['error' => 'Metode tidak didukung.'], 405);
+    }
+    if (RateLimit::tooMany('passkey', ip_hash(), 20, 900)) {
+        json_response(['error' => 'Terlalu banyak percobaan. Coba lagi nanti.'], 429);
+    }
+    try {
+        $pkUser = Passkey::verifyLogin(json_input());
+    } catch (PosError $ex) {
+        RateLimit::hit('passkey', ip_hash());
+        json_response(['error' => $ex->getMessage()], 422);
+    }
+    if (!Sessions::ipAllowed($pkUser['company_id'] !== null ? (int) $pkUser['company_id'] : null, Auth::profile($pkUser['id'])['scope'] ?? 'branch')) {
+        json_response(['error' => 'Akun kantor pusat hanya dapat login dari jaringan yang diizinkan perusahaan.'], 403);
+    }
+    Auth::login($pkUser);
+    $_SESSION['passkey'] = true;
+    Audit::log('auth.login', $pkUser['company_id'], $pkUser['id'], null, null, ['passkey' => true]);
+    $intended = $_SESSION['intended'] ?? '/app/dashboard';
+    unset($_SESSION['intended']);
+    json_response(['ok' => true, 'redirect' => is_string($intended) && preg_match('#^/app(/[A-Za-z0-9/_-]*)?$#', $intended) ? $intended : '/app/dashboard']);
+}
+if ($path === '/app/account/passkeys/options' || $path === '/app/account/passkeys') {
+    $user = $requireAuth();
+    if ($path === '/app/account/passkeys/options') {
+        json_response(Passkey::registerOptions($user));
+    }
+    if ($method === 'POST' && input('action') === 'delete') {
+        Passkey::remove((int) $user['id'], (int) input('id'));
+        Audit::log('auth.passkey_removed', $user['company_id'], (int) $user['id'], 'user', (string) $user['id']);
+        flash('success', 'Passkey dihapus.');
+        redirect('/app/account/security#passkey');
+    }
+    if ($method === 'POST') {
+        try {
+            $id = Passkey::register($user, json_input());
+            Audit::log('auth.passkey_added', $user['company_id'], (int) $user['id'], 'user', (string) $user['id'], ['passkey' => $id]);
+            flash('success', 'Passkey ditambahkan. Berikutnya Anda bisa login tanpa password.');
+            json_response(['ok' => true]);
+        } catch (PosError $ex) {
+            json_response(['error' => $ex->getMessage()], 422);
+        }
+    }
+    redirect('/app/account/security#passkey');
 }
 
 switch ($path) {

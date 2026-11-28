@@ -10,6 +10,7 @@ $pending = array_filter($rows, fn ($r) => $r['status'] === 'pending');
         <h1>Setoran Bank</h1>
         <p class="muted">Kas hasil penjualan yang disetor cabang ke rekening perusahaan. Cabang mencatat setoran beserta nomor slip; kantor pusat memverifikasi dengan mutasi rekening.</p>
     </div>
+    <?php if ($isHo && Auth::can('finance.bank.view')): ?><div class="title-actions"><a class="btn btn-ghost btn-sm" href="/app/finance/bank"><?= icon('swap') ?> Rekonsiliasi bank</a></div><?php endif; ?>
 </div>
 
 <section class="stats" aria-label="Kas belum disetor">

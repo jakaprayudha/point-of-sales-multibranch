@@ -39,6 +39,7 @@ final class Financials
         'cashier_shifts' => ['closed_at', 'SUM(difference)', ''],
         'transfers' => ['received_at', 'COUNT(*)', ''],
         'inventory_movements' => ['created_at', 'SUM(qty)', "AND type IN ('adjustment', 'opname_adjustment', 'write_off')"],
+        'bank_lines' => ['txn_date', "SUM(fee + CRC32(CONCAT(status, COALESCE(category, ''))))", ''],
     ];
 
     /**

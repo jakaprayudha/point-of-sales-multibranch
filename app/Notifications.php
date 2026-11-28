@@ -62,6 +62,10 @@ final class Notifications
                     QuickApprove::send($companyId, self::hoApprovers($companyId, $actor), 'po', $id, "PO {$po['po_no']} menunggu persetujuan (" . rp($po['total']) . ')');
                 }
                 break;
+            case 'catalog.price_requested':
+                self::notify($companyId, self::hoApprovers($companyId, $actor), 'approval', 'Perubahan harga ' . ($meta['sku'] ?? '') . ' menunggu persetujuan',
+                    rp($meta['from'] ?? 0) . ' → ' . rp($meta['to'] ?? 0), '/app/admin/approvals', 'price:' . ($meta['sku'] ?? '') . ':' . ($meta['field'] ?? '') . ':' . ($meta['to'] ?? ''));
+                break;
             case 'purchasing.po_approve':
                 $po = self::one('SELECT po_no, status, created_by, first_approved_by FROM purchase_orders WHERE id = ?', [$id]);
                 if ($po && $po['status'] === 'pending_approval' && $po['first_approved_by']) {

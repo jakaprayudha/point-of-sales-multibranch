@@ -99,6 +99,27 @@ $openAr = array_values(array_map(fn ($x) => $x + ['open_amount' => bcsub($x['amo
     <?php endif; ?>
 </div>
 
+<?php if ($customer && $isHo):
+    $pAcc = Portal::account((int) $user['company_id'], (int) $customer['id']); $pOn = Settings::get((int) $user['company_id'], 'portal_enabled') === '1';
+    $pLink = $_SESSION['portal_link'] ?? null; unset($_SESSION['portal_link']); ?>
+<section class="panel" id="portal">
+    <div class="panel-head"><h2>Portal pelanggan</h2><span class="muted small">pelanggan memesan sendiri dengan harga khususnya, melihat tagihan dan sisa limit</span></div>
+    <?php if (!$pOn): ?>
+    <p class="muted">Portal belum aktif untuk perusahaan ini.</p>
+    <?php if ($canManage): ?><form method="post" action="/app/customers/list/<?= (int) $customer['id'] ?>"><?= csrf_field() ?><input type="hidden" name="action" value="portal_enable"><button class="btn btn-ghost btn-sm" type="submit">Aktifkan portal pelanggan</button></form><?php endif; ?>
+    <?php else: ?>
+    <p><?php if ($pAcc && $pAcc['is_active']): ?>Login: <b class="mono" translate="no"><?= e($pAcc['login']) ?></b> · <?= $pAcc['password_hash'] ? 'aktif, login terakhir ' . e(format_datetime($pAcc['last_login_at'])) : 'menunggu aktivasi' ?><?php else: ?>Belum punya akses portal.<?php endif; ?></p>
+    <?php if ($pLink): ?><p class="note-box"><?= icon('swap') ?><span>Tautan aktivasi (berlaku <?= Portal::TOKEN_HOURS ?> jam, hanya tampil sekali): <code class="mono" translate="no"><?= e($pLink) ?></code></span></p><?php endif; ?>
+    <?php if ($canManage): ?>
+    <div class="btn-row">
+        <form method="post" action="/app/customers/list/<?= (int) $customer['id'] ?>"><?= csrf_field() ?><input type="hidden" name="action" value="portal_invite"><button class="btn btn-ghost btn-sm" type="submit"><?= $pAcc && $pAcc['is_active'] ? 'Kirim ulang tautan / reset password' : 'Buat akses portal' ?></button></form>
+        <?php if ($pAcc && $pAcc['is_active']): ?><form method="post" action="/app/customers/list/<?= (int) $customer['id'] ?>"><?= csrf_field() ?><input type="hidden" name="action" value="portal_disable"><button class="btn btn-ghost btn-sm danger" type="submit">Nonaktifkan akses</button></form><?php endif; ?>
+    </div>
+    <?php endif; ?>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
+
 <?php if ($customer): $editPrice = $canManage && $user['scope'] === 'company'; ?>
 <section class="panel" id="harga">
     <div class="panel-head"><h2>Harga khusus</h2><span class="muted small">berlaku otomatis di POS dan pesanan untuk pelanggan ini</span></div>

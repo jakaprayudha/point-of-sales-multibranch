@@ -18,6 +18,7 @@ final class Modules
         7 => 'Store Operations & Growth',
         8 => 'Finance & Customer Care',
         9 => 'Controls & Growth II',
+        10 => 'Finance & Channels III',
     ];
 
     /**
@@ -42,6 +43,7 @@ final class Modules
         'reports.inventory' => 'both',
         'transfers' => 'both',
         'overview.cabang' => 'both',
+        'overview.attendance' => 'both',
     ];
 
     public const LOCATION_LABELS = ['store' => 'Cabang', 'warehouse' => 'Gudang', 'both' => 'Cabang & gudang'];
@@ -66,10 +68,12 @@ final class Modules
             ]],
             'overview' => ['Overview', [
                 'dashboard' => ['Dashboard HO', 'chart', 1, 'Ringkasan kondisi seluruh perusahaan.', ['Penjualan hari ini, MTD, dan YTD', 'Estimasi gross profit', 'Nilai dan total panjang stok', 'Transfer dan PO yang tertunda'], true],
+                'attendance' => ['Attendance & Schedule', 'clock', 10, 'Absensi QR di lokasi, jadwal shift, dan rekap penggajian.', ['Absen masuk/pulang dengan memindai QR di lokasi', 'Jadwal mingguan dan keterlambatan', 'Wajib absen sebelum buka shift kasir (opsional)', 'Rekap hari, jam, terlambat, upah harian, dan komisi'], true],
                 'cabang' => ['Dashboard Lokasi', 'store', 1, 'Ringkasan operasional untuk satu cabang atau gudang.', ['Cabang: penjualan, transaksi, dan kas', 'Gudang: stok, penerimaan, dan pengiriman', 'Transfer masuk dan keluar'], true],
             ]],
             'sales' => ['Sales', [
                 'pos' => ['POS', 'scan', 2, 'Layar kasir untuk penjualan kain dan produk lain.', ['Scan barcode produk atau roll', 'Input panjang kain dengan desimal', 'Pilih roll sumber, termasuk dari beberapa roll', 'Diskon sesuai hak akses', 'Pembayaran, split payment, dan struk'], true],
+                'tailoring' => ['Tailoring Orders', 'clipboard', 10, 'Order jahit dan konveksi ringan.', ['Ukuran, asal kain, penjahit, dan tanggal jadi', 'Alur: potong → jahit → finishing → siap diambil', 'Kabari pelanggan lewat WhatsApp', 'Tagihan kain & ongkos lewat POS (struk terkait)'], true],
                 'orders' => ['Sales Orders', 'clipboard', 2, 'Pesanan pelanggan sebelum barang diserahkan.', ['Reservasi stok per roll', 'Uang muka', 'Selesaikan di POS'], true],
                 'history' => ['Sales History', 'receipt', 2, 'Riwayat transaksi penjualan.', ['Pencarian transaksi', 'Cetak ulang struk dengan audit log', 'Void dengan alasan dan persetujuan'], true],
                 'sync' => ['Offline Sync', 'clock', 6, 'Sinkronisasi transaksi POS offline dan antrean rekonsiliasi.', ['POS tetap berjalan saat internet putus', 'Transaksi tersimpan terenkripsi di perangkat', 'Konflik stok masuk antrean rekonsiliasi'], true],
@@ -87,6 +91,7 @@ final class Modules
                 'remnants' => ['Remnants', 'roll', 8, 'Kain sisa dan susut potong.', ['Roll pendek ditandai kain sisa', 'Harga kain sisa otomatis di POS', 'Susut potong per produk'], true],
                 'rolls' => ['Roll Management', 'roll', 3, 'Pelacakan stok per roll.', ['Panjang awal, tersedia, dan terjual', 'Batch atau lot', 'Status dan lokasi roll'], true],
                 'opname' => ['Stock Opname', 'check', 3, 'Penghitungan stok fisik.', ['Full, cycle, atau partial count', 'Scan barcode SKU dan roll', 'Alasan selisih dan persetujuan', 'Posting penyesuaian'], true],
+                'rebalance' => ['Stock Rebalancing', 'swap', 10, 'Pindahkan stok dari cabang yang kelebihan ke cabang yang hampir habis.', ['Laju jual 30 hari per warna/motif', 'Cakupan hari stok per cabang', 'Buat permintaan transfer dari saran', 'Ringkasan mingguan ke kantor pusat'], true],
                 'forecast' => ['Demand Forecast', 'trend', 6, 'Proyeksi kebutuhan stok per cabang dan saran isi ulang.', ['Rata-rata tertimbang, tren, dan pola harian', 'Safety stock dan titik pesan ulang', 'Buat transfer atau PO dari saran'], true],
                 'reservations' => ['Stock Reservation', 'clock', 3, 'Reservasi stok untuk pesanan dan transfer.', ['Masa berlaku reservasi', 'Pelepasan otomatis atau manual'], true],
             ]],
@@ -120,6 +125,7 @@ final class Modules
                 'expenses' => ['Expenses', 'cash', 7, 'Biaya operasional per lokasi.', ['Listrik, sewa, gaji harian, ongkir, perlengkapan', 'Kas keluar dari laci kasir mengurangi kas shift', 'Total per kategori dan masuk jurnal'], true],
                 'pph' => ['PPh Final UMKM', 'files', 9, 'PPh Final 0,5% untuk pengusaha non-PKP.', ['Omzet bruto bulanan dan kumulatif', 'Bebas Rp 500 juta untuk orang pribadi', 'Pengingat setor tanggal 15', 'Catat NTPN'], true],
                 'tax' => ['Tax Invoices', 'files', 8, 'PPN dan faktur pajak keluaran.', ['Ringkasan PPN per periode', 'Faktur untuk pembeli ber-NPWP', 'Ekspor XML impor Coretax', 'PPN keluaran terpisah di jurnal'], true],
+                'bank' => ['Bank Reconciliation', 'swap', 10, 'Cocokkan mutasi rekening dengan transaksi.', ['Impor CSV mutasi BCA, Mandiri, BRI, BNI', 'Cocok otomatis: transfer, setoran, setelmen QRIS/kartu, bayar supplier, biaya', 'Dokumen sistem yang belum masuk bank', 'Biaya admin, MDR, dan bunga ke jurnal'], true],
                 'deposits' => ['Bank Deposits', 'swap', 8, 'Setoran kas cabang ke bank.', ['Kas belum disetor per cabang', 'Setoran dicatat cabang, diverifikasi kantor pusat', 'Masuk jurnal kas → bank'], true],
                 'closing' => ['Daily Closing', 'check', 7, 'Laporan tutup harian per cabang.', ['Penjualan, metode bayar, retur, void, biaya', 'Kas laci semua shift: seharusnya vs dihitung', 'Kirim ke kantor pusat; HO melihat cabang yang belum tutup'], true],
                 'receivables' => ['Receivables', 'trend', 4, 'Ringkasan piutang pelanggan.', ['Piutang per pelanggan', 'Penerimaan pembayaran'], true],
@@ -130,6 +136,7 @@ final class Modules
                 'sales' => ['Sales Reports', 'chart', 5, 'Laporan penjualan.', ['Detail dan ringkasan penjualan', 'Per cabang, kasir, produk, kategori, dan metode bayar', 'Retur, shift kasir, dan pelanggan', 'Ekspor XLSX, CSV, dan PDF'], true],
                 'inventory' => ['Inventory Reports', 'layers', 5, 'Laporan persediaan.', ['Stock on hand dan valuasi', 'Stok per roll dan batch, umur stok', 'Slow moving, dead stock, dan selisih opname', 'Transfer, pembelian, dan kinerja supplier'], true],
                 'margin' => ['Margin Reports', 'percent', 5, 'Laporan margin.', ['Gross margin per kategori, produk, cabang, dan hari', 'Cakupan HPP per baris penjualan'], true],
+                'custom' => ['Custom Reports', 'files', 10, 'Laporan dengan kolom dan filter pilihan, dikirim terjadwal.', ['Pilih laporan dasar, kolom, filter, dan urutan', 'Simpan dan buka kapan saja', 'Kirim otomatis harian/mingguan/bulanan', 'Email (tabel) atau WhatsApp (ringkasan + tautan)'], true],
                 'risk' => ['Cashier Risk', 'shield', 9, 'Pola transaksi kasir yang tidak wajar.', ['Void, diskon manual, refund tunai, kas kurang', 'Dibanding rekan satu cabang', 'Peringatan mingguan ke kantor pusat'], true],
                 'financials' => ['Financial Statements', 'chart', 8, 'Laba rugi dan neraca sederhana.', ['Laba rugi per bulan, per cabang', 'Neraca per tanggal', 'Dari jurnal otomatis'], true],
                 'staff' => ['Staff Performance', 'users', 7, 'Target dan komisi per kasir/sales.', ['Penjualan bersih per staf per bulan', 'Target bulanan dan proyeksi', 'Komisi dasar dan bonus target', 'Kasir dan sales melihat kinerjanya sendiri'], true],

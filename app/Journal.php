@@ -21,7 +21,7 @@ final class Journal
 {
     public const SOURCES = [
         'sale' => 'Penjualan', 'return' => 'Retur penjualan', 'deposit' => 'Uang muka pesanan', 'receipt' => 'Penerimaan piutang',
-        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'expense' => 'Biaya operasional', 'deposit' => 'Setoran bank', 'consignment' => 'Tagihan konsinyasi', 'topup' => 'Isi ulang saldo pelanggan', 'pph' => 'Setoran PPh Final', 'cash_diff' => 'Selisih kas', 'archive' => 'Ringkasan arsip',
+        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'expense' => 'Biaya operasional', 'deposit' => 'Setoran bank', 'consignment' => 'Tagihan konsinyasi', 'topup' => 'Isi ulang saldo pelanggan', 'pph' => 'Setoran PPh Final', 'cash_diff' => 'Selisih kas', 'archive' => 'Ringkasan arsip', 'bank' => 'Mutasi bank',
     ];
 
     private static function methodAccount(string $method): string
@@ -219,6 +219,19 @@ final class Journal
             $add($sh['closed_at'], 'cash_diff', 'SHIFT-' . $sh['id'], $sh['branch'], 'Selisih kas shift ' . $sh['name'],
                 $d < 0 ? [['acct_cash_difference', -$d, 0.0], ['acct_cash', 0.0, -$d]] : [['acct_cash', $d, 0.0], ['acct_cash_difference', 0.0, $d]]);
         }
+        // ---- Mutasi bank (rekonsiliasi): potongan MDR setelmen, biaya admin, dan bunga. Perusahaan, lokasi "HO".
+        try {
+            $bank = $q("SELECT id, txn_date, description, amount, fee, status, category FROM bank_lines
+                WHERE company_id = ? AND txn_date BETWEEN ? AND ? AND ((status = 'matched' AND fee > 0) OR (status = 'ignored' AND category IN ('fee', 'interest')))", [$companyId, $from, $to]);
+        } catch (PDOException) {
+            $bank = [];
+        }
+        foreach ($bank as $bl) {
+            $amt = $bl['status'] === 'matched' ? (float) $bl['fee'] : abs((float) $bl['amount']);
+            $add($bl['txn_date'] . ' 12:00:00', 'bank', 'BANK-' . $bl['id'], 'HO', mb_substr(($bl['status'] === 'matched' ? 'MDR ' : '') . $bl['description'], 0, 120),
+                $bl['category'] === 'interest' ? [['acct_bank', $amt, 0.0], ['acct_other_income', 0.0, $amt]] : [['acct_bank_fee', $amt, 0.0], ['acct_bank', 0.0, $amt]]);
+        }
+
         // ---- Bulan yang transaksinya sudah diarsip: jurnal ringkasan per lokasi.
         if (Archive::boundary($companyId) !== '' && $from < Archive::boundary($companyId)) {
             $codes = $q("SELECT code FROM branches WHERE company_id = ? AND id IN ($in)", array_merge([$companyId], $ids));

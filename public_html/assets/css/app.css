@@ -1079,3 +1079,58 @@ tr.bin-start td { border-top: 2px solid var(--border); }
 .tour-box p { margin: 0; color: var(--text-2); font-size: .92rem; }
 .tour-nav { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
 .tour-nav small { margin-right: auto; color: var(--slate); }
+/* Rekonsiliasi bank */
+.inline-details { display: inline-block; margin-left: 6px; }
+.inline-details[open] { display: block; margin: 6px 0 0; }
+.badge.muted { background: var(--bg); color: var(--slate); }
+/* Portal pelanggan */
+.portal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.portal-nav { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+.portal-nav a, .portal-nav .link-btn { color: inherit; font-weight: 600; }
+.portal-auth { max-width: 440px; margin: 24px auto; }
+.portal-main h1 { margin: 8px 0 14px; }
+.sw { display: inline-block; width: 12px; height: 12px; border-radius: 3px; vertical-align: middle; border: 1px solid var(--border); }
+/* Layar pelanggan */
+.display-body { margin: 0; min-height: 100vh; background: #0F2433; color: #fff; font: 20px/1.4 Inter, system-ui, sans-serif; }
+.display { display: flex; flex-direction: column; min-height: 100vh; padding: 24px 32px; gap: 18px; }
+.display-head { display: flex; justify-content: space-between; font-size: 1.3rem; color: #BFD3DA; }
+.display-idle, .display-done { flex: 1; display: grid; place-content: center; text-align: center; }
+.display-idle p, .display-done p { font-size: 3rem; margin: 0; font-weight: 800; }
+.display-idle small, .display-done small { color: #BFD3DA; font-size: 1.4rem; }
+.display-cart { flex: 1; display: grid; grid-template-rows: 1fr auto; gap: 16px; min-height: 0; }
+.display-cart ul { list-style: none; margin: 0; padding: 0; overflow: auto; max-height: 60vh; }
+.display-cart li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.12); }
+.display-cart li small { display: block; color: #BFD3DA; font-size: .85rem; }
+.display-sum { margin: 0; display: grid; gap: 6px; }
+.display-sum div { display: flex; justify-content: space-between; }
+.display-sum dt, .display-sum dd { margin: 0; }
+.display-total { font-size: 2.2rem; font-weight: 800; border-top: 2px solid rgba(255,255,255,.3); padding-top: 8px; }
+.display-qris { flex: 1; display: grid; place-content: center; text-align: center; gap: 10px; }
+.display-qris #d-qr { background: #fff; padding: 16px; border-radius: 16px; }
+.display-qris #d-qr svg { width: min(60vh, 80vw); height: auto; }
+.display-qris p { font-size: 2.4rem; font-weight: 800; margin: 0; }
+/* Click & collect */
+.collect-form { margin-top: 16px; display: grid; gap: 10px; }
+.collect-qty { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.collect-qty label { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.collect-pay { text-align: center; }
+.collect-pay #collect-qr svg { width: min(320px, 80vw); height: auto; background: #fff; padding: 10px; border-radius: 12px; }
+.collect-pay .big { font-size: 1.8rem; font-weight: 800; margin: 6px 0; }
+.catalog-cart { margin-left: auto; font-weight: 700; color: inherit; }
+.catalog-head { display: flex; align-items: center; gap: 12px; }
+/* Order jahit */
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0 16px; }
+.info-list { margin: 0 0 12px; display: grid; gap: 6px; }
+.info-list div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--border); padding: 4px 0; }
+.info-list dt { color: var(--slate); } .info-list dd { margin: 0; text-align: right; }
+.pre-wrap { white-space: pre-wrap; }
+.plain-list { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
+/* Absensi */
+.attendance-scan { max-width: 460px; margin: 20px auto; }
+.kiosk-body { flex: 1; display: grid; grid-template-columns: auto 1fr; gap: 32px; align-items: start; }
+.kiosk-qr { text-align: center; } .kiosk-qr #kiosk-qr { background: #fff; padding: 16px; border-radius: 16px; display: inline-block; }
+.kiosk-qr #kiosk-qr svg { width: min(52vh, 60vw); height: auto; }
+.kiosk-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 1.1rem; }
+.kiosk-list li.off { color: #8FA9B2; }
+.schedule-grid input { width: 7.5em; }
+@media (max-width: 800px) { .kiosk-body { grid-template-columns: 1fr; } }

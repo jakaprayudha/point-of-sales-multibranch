@@ -11,6 +11,24 @@ final class Settings
     public const DEFAULTS = [
         'address' => '',
         'onboarding_dismissed' => '0',
+        // Portal pelanggan grosir: aktif, pemilik pesanan (admin HO), tolak pesanan bila ada tagihan lewat jatuh tempo.
+        'portal_enabled' => '0',
+        // Click & collect dari katalog publik.
+        'collect_enabled' => '0',
+        // Perangkat kasir: kecepatan port meteran kain digital (Web Serial).
+        'meter_baud' => '9600',
+        // Absensi: wajib absen sebelum buka shift kasir, toleransi terlambat (menit).
+        'attendance_require_shift' => '0',
+        'attendance_grace_min' => '5',
+        'collect_owner' => '',
+        'collect_pay' => '1',
+        'collect_expiry_min' => '60',
+        // Penyeimbangan stok antarcabang (hari cakupan stok).
+        'rebalance_min_days' => '7',
+        'rebalance_target_days' => '21',
+        'rebalance_over_days' => '60',
+        'portal_owner' => '',
+        'portal_block_overdue' => '1',
         'archive_before' => '',
         'phone' => '',
         'email' => '',
@@ -24,6 +42,7 @@ final class Settings
         'prefix_GRN' => 'GRN',
         'prefix_TRF' => 'TRF',
         'prefix_PRT' => 'PRT',
+        'prefix_JHT' => 'JHT',
         'default_uom' => 'm',
         'length_decimals' => '3',
         'return_days' => '7',
@@ -36,6 +55,7 @@ final class Settings
         'adjust_limit_m' => '',
         'adjust_limit_pcs' => '',
         'po_second_approval_limit' => '',
+        'price_approval_pct' => '',
         // Cycle count (Fase 6): interval hitung per kelas ABC, dalam hari.
         'cycle_days_a' => '30',
         'cycle_days_b' => '60',
@@ -60,6 +80,10 @@ final class Settings
         'acct_exchange' => '1199',
         'acct_store_credit' => '2105',
         'acct_pph_final' => '6301',
+        'acct_bank_fee' => '6401',
+        'acct_other_income' => '4201',
+        // Rekonsiliasi bank: toleransi potongan MDR (persen) untuk setelmen QRIS/kartu/e-wallet.
+        'bank_mdr_pct' => '1',
         // Persetujuan dari HP: kirim tautan sekali pakai ke penyetuju.
         'quick_approval' => '0',
         // PPh Final UMKM (Finance › PPh Final): aktif, jenis wajib pajak (op/badan), tarif %.
@@ -116,7 +140,7 @@ final class Settings
     ];
 
     /** Kunci yang disimpan dari halamannya sendiri, bukan dari form System Settings. */
-    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_', 'loyalty_', 'birthday_', 'commission_', 'remnant_', 'ar_', 'wa_', 'vat_', 'auto_pr_', 'security_', 'digest_', 'catalog_', 'pph_', 'quick_', 'onboarding_', 'archive_'];
+    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_', 'loyalty_', 'birthday_', 'commission_', 'remnant_', 'ar_', 'wa_', 'vat_', 'auto_pr_', 'security_', 'digest_', 'catalog_', 'pph_', 'quick_', 'onboarding_', 'archive_', 'bank_', 'portal_', 'rebalance_', 'collect_', 'meter_', 'attendance_'];
 
     public const ACCOUNTS = [
         'acct_cash' => 'Kas',
@@ -138,10 +162,12 @@ final class Settings
         'acct_exchange' => 'Kliring tukar barang',
         'acct_store_credit' => 'Saldo pelanggan (deposit)',
         'acct_pph_final' => 'Beban PPh Final UMKM',
+        'acct_bank_fee' => 'Biaya bank & MDR',
+        'acct_other_income' => 'Pendapatan lain (bunga bank)',
     ];
 
     /** Kunci yang diatur di Administration > Approval Settings, bukan di form System Settings. */
-    public const APPROVAL_KEYS = ['po_approval_limit', 'po_second_approval_limit', 'void_approval_limit', 'adjust_limit_m', 'adjust_limit_pcs'];
+    public const APPROVAL_KEYS = ['po_approval_limit', 'po_second_approval_limit', 'void_approval_limit', 'adjust_limit_m', 'adjust_limit_pcs', 'price_approval_pct'];
 
     public const DOC_TYPES = [
         'INV' => 'Penjualan (struk)',
@@ -151,6 +177,7 @@ final class Settings
         'GRN' => 'Penerimaan barang (GRN)',
         'TRF' => 'Transfer stok',
         'PRT' => 'Retur pembelian',
+        'JHT' => 'Order jahit',
     ];
 
     public const LENGTH_DECIMALS = [
@@ -337,6 +364,12 @@ final class Settings
             $errors['adjust_limit_pcs'] = 'Isi jumlah pcs, atau kosongkan.';
         } elseif ($v['adjust_limit_pcs'] !== '') {
             $v['adjust_limit_pcs'] = (string) (int) $v['adjust_limit_pcs'];
+        }
+        $v['price_approval_pct'] = str_replace(',', '.', trim((string) ($in['price_approval_pct'] ?? '')));
+        if ($v['price_approval_pct'] !== '' && (!is_numeric($v['price_approval_pct']) || (float) $v['price_approval_pct'] < 0 || (float) $v['price_approval_pct'] > 100)) {
+            $errors['price_approval_pct'] = 'Isi persen 0–100, atau kosongkan.';
+        } elseif ($v['price_approval_pct'] !== '') {
+            $v['price_approval_pct'] = (string) (float) $v['price_approval_pct'];
         }
         return [$v, $errors];
     }
