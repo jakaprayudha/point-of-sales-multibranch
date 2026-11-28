@@ -302,6 +302,38 @@ Gunakan kunci API yang hanya boleh menulis/membaca/menghapus di bucket itu. Memu
 ```
 Setelah diatur, pilih jenis pesan di **Administration › Integrations** dan kirim pesan uji.
 
+## Penyempurnaan tahap 4
+| Fitur | Keterangan |
+|---|---|
+| Risiko kasir (`/app/reports/risk`) | Void, diskon manual, refund tunai, dan kas kurang per kasir dibanding median rekan satu cabang (≥ 2× dan di atas batas minimum, minimal 20 transaksi); peringatan mingguan ke HO. Penanda, bukan bukti. |
+| Uji pulih backup | Backup menyimpan jumlah baris per tabel; cron mingguan (dan tombol di System Health) memulihkan backup ke tabel sementara lalu mencocokkan jumlahnya. |
+| Tukar barang | Retur dengan pilihan "Tukar barang" membuka POS dengan kredit terkunci; barang pengganti minimal senilai kredit, selisih dibayar. Kredit bisa dicairkan tunai dari detail retur. |
+| Saldo pelanggan | Isi ulang tunai/non-tunai di kasir, bayar dengan "Saldo", refund retur ke saldo, void mengembalikan saldo; buku saldo dan akun kewajiban di jurnal. |
+| Jasa | Mode jual "Jasa" (jahit, potong, ongkir): tanpa stok, tidak bisa ditransfer/dipesan ke supplier. |
+| Harga khusus & harga roll utuh | Harga per pelanggan per varian (HO); harga roll utuh berlaku otomatis bila seluruh roll yang belum dipotong dibeli. |
+| PPh Final UMKM (`/app/finance/pph`) | 0,5% omzet bruto bulanan (orang pribadi: Rp 500 juta pertama per tahun bebas), pengingat setor, catat NTPN, peringatan mendekati batas Rp 4,8 miliar. |
+| Persetujuan dari HP | Tautan sekali pakai (48 jam) lewat WhatsApp untuk PO, PR, dan void; buka tanpa login. Aktifkan di Approval Settings, isi nomor WA di Perangkat & sesi. |
+| Retur barang titipan & umur | Retur pembelian "Barang titipan dikembalikan" ke penitip (tanpa potong hutang/jurnal); umur barang titipan per supplier. |
+| Layar antrean (`/app/board`) | Mode TV per lokasi: picking/kirim, barang datang, PO ditunggu, roll belum di rak, pesanan pelanggan; diperbarui tiap 30 detik tanpa JavaScript. |
+| Panduan awal (`/app/setup`) | Wizard 6 langkah untuk perusahaan baru (profil, lokasi, pengguna, produk, stok awal, transaksi pertama), status dicek dari data; banner di dashboard. |
+| Bantuan & tur | Tombol **?** di topbar: panduan halaman, tanya-jawab, tur terpandu (POS, dashboard, katalog); Pusat Bantuan `/app/help` dengan pencarian sesuai hak akses. |
+| Skala & arsip (`/app/admin/archive`) | Lihat di bawah. |
+| English UI | Pilih bahasa di menu akun atau halaman login. Lihat di bawah. |
+
+### Skala 1 juta transaksi
+`tests/scale/run.sh [jumlah] [bulan]` menyalin data demo uji ke database terpisah `joinner_pos_scale`, mengisi transaksi sintetis (bawaan 1.000.000 penjualan dalam 36 bulan, ±75 detik), lalu mengukur 19 halaman berat dan kueri terberat (performance_schema). `ARCHIVE=1` juga menjalankan arsip dan memastikan neraca tidak berubah.
+
+Hasil (1.002.783 penjualan, 2 juta baris, 2 juta mutasi stok): sebelum perbaikan 5 halaman > 3 detik (dashboard 5,8 dtk, neraca 9–15 dtk dan bisa kehabisan memori, laporan keuangan gagal karena > 65.535 placeholder). Sesudah: semua < 3 detik (dashboard ±2,5 dtk, neraca ±1 dtk, margin setahun ±2,6 dtk). Perbaikan (migrasi 039–040):
+- indeks penutup untuk agregasi penjualan, pelanggan, pembayaran, dan baris penjualan; urutan kolom indeks unik `sales` dibalik agar optimizer tidak memindai semua penjualan perusahaan;
+- "terakhir terjual/pertama masuk" memakai loose index scan;
+- jurnal tidak lagi memakai daftar ID raksasa;
+- laporan keuangan memakai snapshot total jurnal per bulan untuk bulan yang sudah lewat, dihitung ulang otomatis bila data bulan itu berubah (sidik jari per tabel sumber).
+
+**Arsip transaksi**: penjualan > 24 bulan (beserta baris, roll, pembayaran, promo, dan returnya) dipindah ke tabel `arc_*`. Jurnal tiap bulan dihitung sebelum dan sesudah pemindahan; selisihnya disimpan sebagai jurnal ringkasan, sehingga laba rugi dan neraca tetap sama persis (diuji pada 299.315 penjualan). Yang tidak diarsip: penjualan dengan piutang, faktur pajak, pesanan, tukar barang, barang titipan belum ditagih, atau retur di bulan berikutnya. Struk lama tetap bisa dicari di Riwayat Penjualan (hanya-baca). Untuk data besar jalankan dari CLI: `php database/archive.php --company=KODE [--before=YYYY-MM] [--dry-run]`.
+
+### English UI
+Teks sumber tetap Bahasa Indonesia. `lang/en.php` (±2.000 teks) diterapkan saat render ke node teks dan atribut `placeholder`/`title`/`aria-label`/`alt` yang sama persis dengan kuncinya, sehingga data pengguna tidak ikut diterjemahkan (bungkus dengan `translate="no"` untuk memastikan). Kalimat dinamis memakai pola (`{n}` angka, `{s}` teks) atau `t()`; teks POS di `lang/en-js.php`. Struk, tagihan, label, dan dokumen untuk pelanggan/supplier tetap Bahasa Indonesia. Teks baru yang belum ada di kamus tampil dalam Bahasa Indonesia; tambahkan kuncinya ke `lang/en.php`.
+
 ## Pengujian
 Semua uji memakai database terpisah dari `config/config.test.php` (salinan `config.php` dengan `dbname` berakhiran `_test`, `base_url` `http://localhost:8099`, `upload_dir` `storage/uploads-test`, `backup.dir` `storage/backups-test`, `payment.qris.provider` `fake`, `whatsapp.provider` `fake`, dan `error_log_file` `storage/logs-test/php-error.log`). Database utama tidak pernah disentuh.
 ```bash
@@ -310,7 +342,7 @@ tests/run.sh pos phase7      # suite tertentu
 UPDATE_EXPECTED=1 tests/run.sh pos   # perbarui baseline setelah perubahan perilaku yang disengaja
 tests/bench.sh               # ukur waktu halaman berat (server uji harus jalan)
 ```
-Suite lama (`pos`, `sales`, `products`, `users`, `stock3`, `purch4`) dibandingkan dengan `tests/expected/`; suite `phase5`–`phase9` memeriksa sendiri (±830 pemeriksaan) di atas data transaksi demo 90 hari. Uji browser opsional (Chrome + `websocket-client`): `tests/browser/offline.py` (POS offline), `tests/browser/qris.py` (QRIS dinamis), `tests/browser/csp.py` (pelanggaran CSP/error JS), dan `tests/browser/pwa.py` (PWA & offline). Uji backup offsite memakai server S3 tiruan `tests/fake-s3.php` dan vektor uji resmi AWS SigV4; format gateway WhatsApp diuji dengan `tests/fake-wa.php`.
+Suite lama (`pos`, `sales`, `products`, `users`, `stock3`, `purch4`) dibandingkan dengan `tests/expected/`; suite `phase5`–`phase10` memeriksa sendiri (±990 pemeriksaan) di atas data transaksi demo 90 hari. Uji browser opsional (Chrome + `websocket-client`): `tests/browser/offline.py` (POS offline), `tests/browser/qris.py` (QRIS dinamis), `tests/browser/csp.py` (pelanggaran CSP/error JS), dan `tests/browser/pwa.py` (PWA & offline). Uji backup offsite memakai server S3 tiruan `tests/fake-s3.php` dan vektor uji resmi AWS SigV4; format gateway WhatsApp diuji dengan `tests/fake-wa.php`.
 
 ## Struktur
 | Folder | Isi | Akses web |

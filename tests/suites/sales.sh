@@ -56,7 +56,7 @@ OT=$(q "SELECT subtotal - dp_amount FROM sales_orders WHERE id=$O1")
 t "19. checkout pesanan (bayar sisa)";    co r $C "{\"idempotency_key\":\"$(key)\",\"order_id\":$O1,\"lines\":[],\"payments\":[{\"method\":\"cash\",\"amount\":\"$OT\"}]}" | ok
 SO=$(q "SELECT sale_id FROM sales_orders WHERE id=$O1")
 t "    status pesanan / reservasi";        echo "$(q "SELECT status FROM sales_orders WHERE id=$O1") / $(q "SELECT COUNT(*) FROM stock_reservations WHERE order_id=$O1") reservasi"
-t "    pembayaran penjualan";              q "SELECT GROUP_CONCAT(CONCAT(method,'=',amount)) FROM payments WHERE sale_id=$SO"
+t "    pembayaran penjualan";              q "SELECT GROUP_CONCAT(CONCAT(method,'=',amount) ORDER BY id) FROM payments WHERE sale_id=$SO"
 t "    roll berkurang sesuai reservasi";   q "SELECT CONCAT(remaining_length,' (sebelum $RL)') FROM rolls WHERE id=$RR"
 t "20. checkout pesanan yang sama lagi";   co r $C "{\"idempotency_key\":\"$(key)\",\"order_id\":$O1,\"lines\":[],\"payments\":[{\"method\":\"cash\",\"amount\":\"1\"}]}" | ok
 t "21. POS ?order= pesanan selesai";      get r "/app/sales/pos?order=$O1"; echo

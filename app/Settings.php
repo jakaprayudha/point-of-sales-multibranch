@@ -10,6 +10,8 @@ final class Settings
     /** key => [default, label] */
     public const DEFAULTS = [
         'address' => '',
+        'onboarding_dismissed' => '0',
+        'archive_before' => '',
         'phone' => '',
         'email' => '',
         'tax_id' => '',
@@ -55,6 +57,15 @@ final class Settings
         'acct_loyalty' => '6201',
         'acct_vat_out' => '2103',
         'acct_consignment' => '2104',
+        'acct_exchange' => '1199',
+        'acct_store_credit' => '2105',
+        'acct_pph_final' => '6301',
+        // Persetujuan dari HP: kirim tautan sekali pakai ke penyetuju.
+        'quick_approval' => '0',
+        // PPh Final UMKM (Finance › PPh Final): aktif, jenis wajib pajak (op/badan), tarif %.
+        'pph_enabled' => '0',
+        'pph_taxpayer' => 'badan',
+        'pph_rate' => '0.5',
         // Katalog publik (Administration › Integrations): /katalog/{kode perusahaan}.
         'catalog_enabled' => '0',
         'catalog_show_prices' => '1',
@@ -83,6 +94,7 @@ final class Settings
         'wa_order_ready' => '0',
         'wa_birthday' => '0',
         'wa_reminder' => '0',
+        'wa_approval' => '0',
         // Pengingat piutang (Finance › Receivables): aktif dan berapa hari sebelum jatuh tempo.
         'ar_reminder_enabled' => '0',
         'ar_reminder_days_before' => '3',
@@ -104,7 +116,7 @@ final class Settings
     ];
 
     /** Kunci yang disimpan dari halamannya sendiri, bukan dari form System Settings. */
-    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_', 'loyalty_', 'birthday_', 'commission_', 'remnant_', 'ar_', 'wa_', 'vat_', 'auto_pr_', 'security_', 'digest_', 'catalog_'];
+    public const SEPARATE_PREFIXES = ['cycle_days_', 'acct_', 'loyalty_', 'birthday_', 'commission_', 'remnant_', 'ar_', 'wa_', 'vat_', 'auto_pr_', 'security_', 'digest_', 'catalog_', 'pph_', 'quick_', 'onboarding_', 'archive_'];
 
     public const ACCOUNTS = [
         'acct_cash' => 'Kas',
@@ -123,6 +135,9 @@ final class Settings
         'acct_loyalty' => 'Biaya program loyalitas (poin ditukar)',
         'acct_vat_out' => 'PPN Keluaran (bila PKP)',
         'acct_consignment' => 'Hutang konsinyasi (barang titipan terjual)',
+        'acct_exchange' => 'Kliring tukar barang',
+        'acct_store_credit' => 'Saldo pelanggan (deposit)',
+        'acct_pph_final' => 'Beban PPh Final UMKM',
     ];
 
     /** Kunci yang diatur di Administration > Approval Settings, bukan di form System Settings. */

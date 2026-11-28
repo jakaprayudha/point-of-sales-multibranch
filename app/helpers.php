@@ -38,10 +38,20 @@ function render(string $page, array $meta, array $data = [], int $status = 200, 
 {
     http_response_code($status);
     $file = str_contains($page, '/') ? $page : "pages/$page";
+    // Dokumen untuk pelanggan/supplier (struk, surat jalan, label, PDF laporan) tetap Bahasa Indonesia.
+    if (in_array($layout, ['app/receipt-layout', 'app/doc-layout', 'app/labels-layout', 'app/report-layout', 'catalog/layout'], true)) {
+        Lang::set('id');
+    }
     extract($data, EXTR_SKIP);
     ob_start();
     require __DIR__ . "/Views/{$file}.php";
     $content = ob_get_clean();
+    if (Lang::current() !== 'id') {
+        ob_start();
+        require __DIR__ . "/Views/{$layout}.php";
+        echo Lang::filter((string) ob_get_clean());
+        return;
+    }
     require __DIR__ . "/Views/{$layout}.php";
 }
 
@@ -162,6 +172,9 @@ function json_response(array $data, int $status = 200): never
 {
     http_response_code($status);
     header('Content-Type: application/json; charset=UTF-8');
+    if (isset($data['error']) && is_string($data['error'])) {
+        $data['error'] = t($data['error']);
+    }
     echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     exit;
 }

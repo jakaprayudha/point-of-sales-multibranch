@@ -21,6 +21,12 @@
         <label><span>Sampai</span><input type="date" name="to" value="<?= e($filter['to']) ?>"></label>
         <button class="btn btn-ghost btn-sm" type="submit"><?= icon('search') ?> Terapkan</button>
     </form>
+    <?php if (!empty($archived)): ?>
+    <div class="note-box"><?= icon('layers') ?><span>Ditemukan <?= count($archived) ?> transaksi di arsip (sebelum <?= e(format_date($archiveBefore)) ?>):
+        <?php foreach ($archived as $i => $a): ?><?= $i ? ', ' : ' ' ?><a href="/app/sales/history/<?= (int) $a['id'] ?>?arsip=1" class="mono"><?= e($a['sale_no']) ?></a><?php endforeach; ?></span></div>
+    <?php elseif (!empty($archiveBefore) && $filter['q'] === ''): ?>
+    <p class="muted small">Transaksi sebelum <?= e(format_date($archiveBefore)) ?> sudah diarsip; ketik nomor struk atau nama pelanggan untuk mencarinya.</p>
+    <?php endif; ?>
     <?php if (!$sales): ?>
     <div class="empty compact"><span class="empty-ico"><?= icon('receipt') ?></span><h3>Belum ada transaksi</h3><p class="muted">Tidak ada penjualan pada periode ini.</p></div>
     <?php else: ?>

@@ -10,7 +10,7 @@
 8. GRN parsial (2 roll baik + 1 rusak)            GRN/GDG-PUSAT/YYMM/0001 diposting: 3 roll baru masuk stok. Lanjutkan putaway ke lokasi simpan.
    roll baru                                      RL-GDG-PUSAT-YYMM0001=50.250 available, RL-GDG-PUSAT-YYMM0002=48.000 available, RL-GDG-PUSAT-YYMM0003=3.000 damaged
    PO diterima / status                           98.250,300.000 / partial
-   hutang (baik × harga net × PPN)              3086078.00 jatuh tempo 2026-12-27 vs 3086078
+   hutang (baik × harga net × PPN)              3086078.00 jatuh tempo DATE vs 3086078
    HPP rata-rata NVY                              25000.00 / last 25000.00
    stok BTK GDG (1000+300)                        1300.000
 9. terima melebihi sisa PO + 5%                   Baris 1 (KT-001-NVY): diterima 10,00 m, melebihi sisa PO 1,75 m (toleransi 5%).

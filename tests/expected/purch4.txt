@@ -42,7 +42,7 @@
     piutang dari kartu kredit: 0
 33. tempo pelanggan tanpa limit (Bu Ani)          Melebihi sisa limit kredit Bu Ani (Rp 0). 
 34. tempo Toko Maju 10 m (Grosir)                 INV/BDG-01/YYMM/0006 total 350000.00
-    piutang                                       350000.00 jatuh tempo 2026-12-11 open
+    piutang                                       350000.00 jatuh tempo DATE open
 35. melebihi sisa limit (150rb)                   Melebihi sisa limit kredit Toko Maju (Rp 150.000). 
 36. split tempo + tunai                           INV/BDG-01/YYMM/0007 total 180000.00
 37. kas shift tidak termasuk tempo                Tempo di ringkasan: 0

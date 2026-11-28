@@ -82,7 +82,7 @@
             <?php endforeach; ?>
         </fieldset>
         <?php $hasCredit = (bool) db()->query('SELECT COUNT(*) FROM receivables WHERE sale_id = ' . (int) $sale['id'] . " AND status = 'open'")->fetchColumn(); ?>
-        <?= form_select('refund_method', 'Pengembalian dana melalui', Pos::PAYMENT_METHODS + ($hasCredit ? [Pos::CREDIT => 'Potong piutang pelanggan'] : []), (string) ($_POST['refund_method'] ?? ($hasCredit ? Pos::CREDIT : 'cash'))) ?>
+        <?= form_select('refund_method', 'Pengembalian dana melalui', Pos::PAYMENT_METHODS + ($hasCredit ? [Pos::CREDIT => 'Potong piutang pelanggan'] : []) + [Pos::EXCHANGE => 'Tukar barang (lanjut ke POS)'] + (!empty($sale['customer_id']) ? [StoreCredit::METHOD => 'Saldo pelanggan'] : []), (string) ($_POST['refund_method'] ?? ($hasCredit ? Pos::CREDIT : 'cash'))) ?>
         <button class="btn btn-primary btn-block" type="submit" <?= $blocker || !$shift ? 'disabled' : '' ?>><?= icon('check') ?> Simpan Retur</button>
     </section>
 </form>

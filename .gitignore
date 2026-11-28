@@ -1,5 +1,6 @@
 config/config.php
 config/config.test.php
+config/config.scale.php
 storage/*
 !storage/.htaccess
 !storage/sessions/

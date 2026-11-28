@@ -72,7 +72,7 @@ final class System
             'Atur backup.offsite di config.php agar backup juga tersimpan di luar server (mis. Cloudflare R2 atau AWS S3).');
         foreach (self::runs() as $r) {
             $age = (time() - strtotime($r['last_run_at'])) / 3600;
-            $add('Terjadwal', ['backup' => 'Backup database', 'offsite' => 'Backup offsite'][$r['task']] ?? 'Cron harian', $r['status'] === 'ok' && $age < 30 ? true : ($r['status'] === 'ok' ? null : false),
+            $add('Terjadwal', ['backup' => 'Backup database', 'offsite' => 'Backup offsite', 'restore' => 'Uji pulih backup'][$r['task']] ?? 'Cron harian', $r['status'] === 'ok' && $age < 30 ? true : ($r['status'] === 'ok' ? null : false),
                 format_datetime($r['last_run_at']) . ' · ' . $r['status'] . ($r['message'] ? ' · ' . mb_strimwidth($r['message'], 0, 140, '…') : ''), $age >= 30 ? 'Lebih dari 30 jam yang lalu: periksa cron hosting.' : '');
         }
         if (!self::runs()) {
@@ -136,9 +136,12 @@ final class System
         }
         $pdo = db();
         gzwrite($gz, "-- Backup Joinner POS · $dbName · " . date('c') . "\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n\n");
-        $tables = $pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_COLUMN);
+        // Tabel sementara uji pulih (zz_rc_) tidak ikut di-backup.
+        $tables = array_values(array_filter($pdo->query("SHOW FULL TABLES WHERE Table_type = 'BASE TABLE'")->fetchAll(PDO::FETCH_COLUMN), fn ($t) => !str_starts_with($t, 'zz_rc_')));
         $rows = 0;
+        $counts = [];
         foreach ($tables as $t) {
+            $counts[$t] = 0;
             $create = $pdo->query("SHOW CREATE TABLE `$t`")->fetch(PDO::FETCH_NUM)[1];
             gzwrite($gz, "DROP TABLE IF EXISTS `$t`;\n$create;\n");
             $cols = null;
@@ -149,6 +152,7 @@ final class System
                 $cols ??= '`' . implode('`, `', array_keys($r)) . '`';
                 $batch[] = '(' . implode(', ', array_map(fn ($v) => $v === null ? 'NULL' : $pdo->quote((string) $v), $r)) . ')';
                 $rows++;
+                $counts[$t]++;
                 if (count($batch) >= 200) {
                     gzwrite($gz, "INSERT INTO `$t` ($cols) VALUES\n" . implode(",\n", $batch) . ";\n");
                     $batch = [];
@@ -159,7 +163,7 @@ final class System
             }
             gzwrite($gz, "\n");
         }
-        gzwrite($gz, "SET FOREIGN_KEY_CHECKS=1;\n");
+        gzwrite($gz, "SET FOREIGN_KEY_CHECKS=1;\n-- rows: " . json_encode($counts) . "\n");
         gzclose($gz);
         rename($file . '.part', $file);
         @chmod($file, 0640);
@@ -357,6 +361,99 @@ final class System
         }
         usort($out, fn ($a, $b) => strcmp($b['name'], $a['name']));
         return $out;
+    }
+
+    // ================================================================== Uji pulih backup
+
+    /**
+     * Pulihkan file backup ke tabel sementara zz_rc_* di database ini (tanpa constraint), cocokkan jumlah baris
+     * setiap tabel dengan catatan di file, lalu hapus tabel sementara. Tidak menyentuh data asli.
+     * @return array{ok:bool, tables:int, rows:int, mismatch:list<string>, file:string}
+     */
+    public static function verifyBackup(?string $file = null): array
+    {
+        $file ??= ($b = self::backups()[0] ?? null) ? self::backupDir() . '/' . $b['name'] : null;
+        if (!$file || !is_file($file)) {
+            throw new RuntimeException('Belum ada file backup untuk diuji.');
+        }
+        $pdo = db();
+        $gz = gzopen($file, 'rb') ?: throw new RuntimeException('File backup tidak dapat dibuka.');
+        $made = [];
+        $expected = null;
+        $buf = '';
+        $rename = fn (string $sql) => preg_replace('/^(DROP TABLE IF EXISTS|CREATE TABLE|INSERT INTO) `([^`]+)`/', '$1 `zz_rc_$2`', $sql);
+        try {
+            while (($line = gzgets($gz)) !== false) {
+                if (str_starts_with($line, '-- rows: ')) {
+                    $expected = json_decode(substr($line, 9), true);
+                    continue;
+                }
+                if ($buf === '' && (str_starts_with($line, '--') || trim($line) === '')) {
+                    continue;
+                }
+                $buf .= $line;
+                if (!str_ends_with(rtrim($line, "\r\n"), ';')) {
+                    continue;
+                }
+                $sql = trim($buf);
+                $buf = '';
+                if (str_starts_with($sql, 'SET ')) {
+                    continue;
+                }
+                if (preg_match('/^CREATE TABLE `([^`]+)`/', $sql, $m)) {
+                    $made[] = 'zz_rc_' . $m[1];
+                    // Nama constraint unik per database: foreign key tidak dibuat di salinan uji.
+                    $lines = array_values(array_filter(explode("\n", $sql), fn ($l) => !preg_match('/^\s*CONSTRAINT `/', $l)));
+                    foreach ($lines as $i => $l) {
+                        if (isset($lines[$i + 1]) && str_starts_with(ltrim($lines[$i + 1]), ')')) {
+                            $lines[$i] = rtrim($l, ',');
+                        }
+                    }
+                    $sql = implode("\n", $lines);
+                }
+                $pdo->exec($rename($sql));
+            }
+            gzclose($gz);
+            if (!is_array($expected)) {
+                throw new RuntimeException('File backup tidak memuat catatan jumlah baris (backup lama); buat backup baru lalu uji lagi.');
+            }
+            $mismatch = [];
+            $total = 0;
+            foreach ($expected as $t => $n) {
+                $got = in_array("zz_rc_$t", $made, true) ? (int) $pdo->query("SELECT COUNT(*) FROM `zz_rc_$t`")->fetchColumn() : -1;
+                $total += max(0, $got);
+                if ($got !== (int) $n) {
+                    $mismatch[] = "$t: $got dari $n";
+                }
+            }
+            return ['ok' => !$mismatch, 'tables' => count($expected), 'rows' => $total, 'mismatch' => $mismatch, 'file' => basename($file)];
+        } finally {
+            foreach ($made as $t) {
+                $pdo->exec("DROP TABLE IF EXISTS `$t`");
+            }
+        }
+    }
+
+    /** Cron: uji pulih backup terbaru seminggu sekali (atau dipaksa). */
+    public static function weeklyRestoreCheck(bool $force = false): ?array
+    {
+        if (!$force) {
+            foreach (self::runs() as $r) {
+                if ($r['task'] === 'restore' && strtotime($r['last_run_at']) > time() - 6 * 86400) {
+                    return null;
+                }
+            }
+        }
+        $start = microtime(true);
+        try {
+            $r = self::verifyBackup();
+            self::record('restore', $r['ok'] ? 'ok' : 'error', $r['file'] . ' · ' . $r['tables'] . ' tabel · ' . number_format($r['rows'], 0, ',', '.') . ' baris'
+                . ($r['ok'] ? ' cocok' : ' · TIDAK COCOK: ' . implode('; ', array_slice($r['mismatch'], 0, 5))), $start);
+            return $r;
+        } catch (Throwable $ex) {
+            self::record('restore', 'error', $ex->getMessage(), $start);
+            throw $ex;
+        }
     }
 }
 

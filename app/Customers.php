@@ -131,7 +131,7 @@ final class Customers
             return [];
         }
         $like = '%' . addcslashes($q, '%_\\') . '%';
-        $stmt = db()->prepare("SELECT c.id, c.code, c.name, c.phone, c.type, c.group_id, c.credit_limit, c.payment_terms, c.points_balance, g.name AS group_name,
+        $stmt = db()->prepare("SELECT c.id, c.code, c.name, c.phone, c.type, c.group_id, c.credit_limit, c.payment_terms, c.points_balance, c.credit_balance, g.name AS group_name,
                 (SELECT COALESCE(SUM(amount - paid_amount), 0) FROM receivables r WHERE r.customer_id = c.id AND r.status = 'open') AS outstanding
             FROM customers c LEFT JOIN customer_groups g ON g.id = c.group_id
             WHERE c.company_id = ? AND c.is_active = 1 AND (c.name LIKE ? OR c.code = ? OR c.phone LIKE ?) ORDER BY c.name LIMIT 10");
@@ -143,6 +143,7 @@ final class Customers
                 'group_id' => $c['group_id'] !== null ? (int) $c['group_id'] : null, 'group' => $c['group_name'],
                 'credit_limit' => (int) $c['credit_limit'], 'outstanding' => (int) $c['outstanding'],
                 'credit_available' => max(0, (int) $c['credit_limit'] - (int) $c['outstanding']), 'terms' => (int) $c['payment_terms'],
+                'saldo' => (int) $c['credit_balance'],
             ];
             if ($loyalty) {
                 $sum = Loyalty::summary($companyId, $c);

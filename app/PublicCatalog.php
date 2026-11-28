@@ -27,7 +27,7 @@ final class PublicCatalog
     public static function products(int $companyId, string $q, int $categoryId): array
     {
         return Cache::remember("catalog:$companyId:" . md5($q . '|' . $categoryId), 300, function () use ($companyId, $q, $categoryId) {
-            $where = 'p.company_id = ? AND p.is_active = 1 AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.is_active = 1)';
+            $where = "p.company_id = ? AND p.is_active = 1 AND p.sell_mode <> 'service' AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.is_active = 1)";
             $params = [$companyId];
             if ($q !== '') {
                 $where .= ' AND (p.name LIKE ? OR p.code LIKE ? OR p.material LIKE ? OR EXISTS (SELECT 1 FROM product_variants v2 WHERE v2.product_id = p.id AND v2.color_name LIKE ?))';

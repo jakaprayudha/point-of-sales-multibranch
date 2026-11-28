@@ -70,7 +70,7 @@ $rowErrors = $form['row_errors'] ?? [];
         <fieldset class="plain"<?= $ro ? ' disabled' : '' ?>>
         <div class="table-wrap">
             <table class="table variant-table">
-                <thead><tr><th>Warna</th><th>Motif</th><th>Grade</th><th>SKU</th><th>Barcode</th><th class="num">Harga <span data-uom-label><?= $val('sell_mode') === 'unit' ? '/pcs' : '/m' ?></span></th><th>Aktif</th></tr></thead>
+                <thead><tr><th>Warna</th><th>Motif</th><th>Grade</th><th>SKU</th><th>Barcode</th><th class="num">Harga <span data-uom-label><?= $val('sell_mode') === 'unit' ? '/pcs' : '/m' ?></span></th><th class="num">Harga roll utuh <small class="muted">/m</small></th><th>Aktif</th></tr></thead>
                 <tbody id="variant-rows">
                 <?php foreach ($variants as $i => $v): $rowErr = $rowErrors[$i] ?? []; ?>
                 <tr class="<?= $rowErr ? 'row-error' : '' ?>">
@@ -84,6 +84,7 @@ $rowErrors = $form['row_errors'] ?? [];
                     <td><input name="variants[<?= $i ?>][sku]" value="<?= e((string) ($v['sku'] ?? '')) ?>" maxlength="50" class="upper mono" placeholder="KT-001-NVY" aria-label="SKU" data-sku></td>
                     <td><input name="variants[<?= $i ?>][barcode]" value="<?= e((string) ($v['barcode'] ?? '')) ?>" maxlength="60" class="mono" placeholder="Otomatis" aria-label="Barcode"></td>
                     <td class="num"><input name="variants[<?= $i ?>][price]" value="<?= e(isset($v['price']) && $v['price'] !== '' ? (string) (is_numeric($v['price']) ? (int) $v['price'] : $v['price']) : '') ?>" inputmode="numeric" class="num-input" placeholder="40000" aria-label="Harga"></td>
+                    <td class="num"><input name="variants[<?= $i ?>][roll_price]" value="<?= e(isset($v['roll_price']) && $v['roll_price'] !== '' && $v['roll_price'] !== null ? (string) (is_numeric($v['roll_price']) ? (int) $v['roll_price'] : $v['roll_price']) : '') ?>" inputmode="numeric" class="num-input" placeholder="—" aria-label="Harga per meter bila membeli roll utuh"></td>
                     <td><input type="hidden" name="variants[<?= $i ?>][is_active]" value="0"><input type="checkbox" name="variants[<?= $i ?>][is_active]" value="1" <?= ($v['is_active'] ?? '1') ? 'checked' : '' ?> aria-label="Varian aktif"></td>
                 </tr>
                 <?php endforeach; ?>
@@ -130,6 +131,7 @@ $rowErrors = $form['row_errors'] ?? [];
         <td><input name="variants[__i__][sku]" maxlength="50" class="upper mono" placeholder="KT-001-NVY" aria-label="SKU" data-sku></td>
         <td><input name="variants[__i__][barcode]" maxlength="60" class="mono" placeholder="Otomatis" aria-label="Barcode"></td>
         <td class="num"><input name="variants[__i__][price]" inputmode="numeric" class="num-input" placeholder="40000" aria-label="Harga"></td>
+        <td class="num"><input name="variants[__i__][roll_price]" inputmode="numeric" class="num-input" placeholder="—" aria-label="Harga per meter bila membeli roll utuh"></td>
         <td><input type="hidden" name="variants[__i__][is_active]" value="0"><input type="checkbox" name="variants[__i__][is_active]" value="1" checked aria-label="Varian aktif"></td>
     </tr>
 </template>

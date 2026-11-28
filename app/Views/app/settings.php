@@ -11,6 +11,7 @@ $v = fn (string $k) => (string) ($values[$k] ?? '');
     </div>
 </div>
 
+<?php if ($canManage): ?><p class="muted small"><a href="/app/setup">Buka Panduan Awal</a> untuk langkah menyiapkan perusahaan baru.</p><?php endif; ?>
 <?php if ($errors): ?><div class="notice error" role="alert"><?= icon('alert') ?><span>Periksa kembali kolom yang ditandai.</span></div><?php endif; ?>
 <?php if (!$canManage): ?><div class="notice info"><?= icon('shield') ?><span>Anda hanya dapat melihat pengaturan.</span></div><?php endif; ?>
 

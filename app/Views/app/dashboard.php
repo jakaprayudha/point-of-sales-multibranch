@@ -161,6 +161,14 @@ $all = Modules::all();
     <?php endif; ?>
 </div>
 
+<?php if (!$isVendor && Auth::can('admin.settings.manage') && Onboarding::pending($companyId)):
+    $ob = Onboarding::steps($companyId); $obDone = count(array_filter($ob, fn ($x) => $x['done'])); $obNext = current(array_filter($ob, fn ($x) => !$x['done'])); ?>
+<section class="panel onboard-banner" aria-label="Panduan awal">
+    <div><b>Panduan awal: <?= $obDone ?>/<?= count($ob) ?> langkah selesai</b><p class="muted small">Berikutnya: <?= e($obNext['title']) ?> — <?= e($obNext['desc']) ?></p></div>
+    <a class="btn btn-primary" href="/app/setup">Lanjutkan panduan</a>
+</section>
+<?php endif; ?>
+
 <?php if ($isVendor): ?>
 <section class="stats" aria-label="Ringkasan">
     <?php foreach ($stats as [$label, $ic, $value, $note]): ?>
@@ -276,18 +284,6 @@ $all = Modules::all();
         <?= chart_bars($byCat, 'label', 'value') ?>
     </section>
 </div>
-
-<?php if ($done < count($steps)): ?>
-<section class="panel">
-    <div class="panel-head"><h2>Langkah awal</h2><span class="pill-count"><?= $done ?>/<?= count($steps) ?> selesai</span></div>
-    <ol class="steps">
-        <?php foreach ($steps as [$ok, $title, $desc, $href]): ?>
-        <li class="<?= $ok ? 'done' : '' ?>"><span class="step-dot"><?= $ok ? icon('check') : '' ?></span><div><b><?= e($title) ?></b><small><?= e($desc) ?></small></div>
-            <?php if ($href && !$ok): ?><a class="btn btn-ghost btn-sm" href="<?= e($href) ?>">Buka</a><?php endif; ?></li>
-        <?php endforeach; ?>
-    </ol>
-</section>
-<?php endif; ?>
 
 <section class="panel">
     <div class="panel-head"><h2>Semua modul</h2><p class="muted small">Modul sesuai hak akses Anda.</p></div>

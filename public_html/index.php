@@ -127,6 +127,30 @@ if (preg_match('#^/katalog/([a-z0-9-]{2,40})(?:/(p|foto)/(\d+))?$#', $path, $km)
     exit;
 }
 
+// Persetujuan dari HP: tautan sekali pakai untuk penyetuju (tanpa sesi).
+if (preg_match('#^/setuju/([A-Za-z0-9_-]{20,64})$#', $path, $qm)) {
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex');
+    header('Referrer-Policy: no-referrer');
+    if (RateLimit::tooMany('quick_approve', ip_hash(), 30, 900)) {
+        http_response_code(429);
+        exit('Terlalu banyak percobaan. Coba lagi nanti.');
+    }
+    RateLimit::hit('quick_approve', ip_hash());
+    $result = null;
+    $error = null;
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        try {
+            $result = QuickApprove::decide($qm[1], ($_POST['decision'] ?? '') === 'approve', mb_substr(trim((string) ($_POST['note'] ?? '')), 0, 255));
+        } catch (PosError $ex) {
+            $error = $ex->getMessage();
+        }
+    }
+    $info = $result === null ? QuickApprove::resolve($qm[1]) : [];
+    render('app/quick-approve', ['title' => 'Persetujuan — Joinner POS', 'path' => $path, 'noindex' => true], ['token' => $qm[1], 'info' => $info, 'result' => $result, 'error' => $error], 200, 'auth/layout');
+    exit;
+}
+
 // Tagihan publik untuk pelanggan (tautan bertanda tangan dari WhatsApp/email): hanya tagihan terbuka dan umur piutang.
 if (preg_match('#^/tagihan/(\d+)-([a-f0-9]{20})$#', $path, $tm)) {
     header('Cache-Control: private, no-store');

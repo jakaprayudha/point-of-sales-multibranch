@@ -859,7 +859,8 @@ if ($path === '/app/purchasing/consignment') {
         }
     }
     $history = Consignment::settlements($companyId);
-    $appPage('consignment', $module['label'], compact('user', 'module', 'suppliers', 'sel', 'pending', 'to', 'history', 'edit'));
+    $aging = Consignment::aging($companyId);
+    $appPage('consignment', $module['label'], compact('user', 'module', 'suppliers', 'sel', 'pending', 'to', 'history', 'edit', 'aging'));
 }
 
 // ---------------------------------------------------------------- Perangkat & sesi login, pembatasan IP kantor pusat
@@ -873,6 +874,14 @@ if ($path === '/app/account/sessions') {
             $n = Sessions::revoke((int) $user['id'], $action === 'revoke' ? (int) input('id') : null);
             Audit::log('auth.sessions_revoked', $companyId, (int) $user['id'], 'user', (string) $user['id'], ['count' => $n]);
             flash('success', $n ? "$n sesi di perangkat lain diakhiri." : 'Tidak ada sesi lain.');
+        } elseif ($action === 'wa_phone') {
+            $ph = trim(input('wa_phone'));
+            if ($ph !== '' && !Messaging::normalize($ph)) {
+                flash('error', 'Nomor WhatsApp tidak valid.');
+            } else {
+                db()->prepare('UPDATE users SET wa_phone = ? WHERE id = ?')->execute([$ph ?: null, $user['id']]);
+                flash('success', 'Nomor WhatsApp disimpan.');
+            }
         } elseif ($action === 'ip' && $canIp) {
             $raw = trim(input('security_ip_allowlist'));
             if ($err = Sessions::validateAllowlist($raw)) {
@@ -890,7 +899,9 @@ if ($path === '/app/account/sessions') {
     }
     $sessions = Sessions::active((int) $user['id']);
     $allow = $companyId !== null ? Settings::get($companyId, 'security_ip_allowlist') : '';
-    $appPage('sessions', 'Perangkat & Sesi', ['user' => $user, 'module' => null, 'sessions' => $sessions, 'canIp' => $canIp, 'allow' => $allow, 'myIp' => (string) ($_SERVER['REMOTE_ADDR'] ?? '')]);
+    $wa = db()->prepare('SELECT wa_phone FROM users WHERE id = ?');
+    $wa->execute([$user['id']]);
+    $appPage('sessions', 'Perangkat & Sesi', ['user' => $user, 'module' => null, 'sessions' => $sessions, 'canIp' => $canIp, 'allow' => $allow, 'myIp' => (string) ($_SERVER['REMOTE_ADDR'] ?? ''), 'waPhone' => (string) $wa->fetchColumn()]);
 }
 
 // ---------------------------------------------------------------- Ringkasan harian pemilik
@@ -933,4 +944,155 @@ if ($path === '/app/reports/digest') {
     $d = Digest::build($companyId, $date);
     $cfg = Settings::all($companyId);
     $appPage('digest', 'Ringkasan Harian', compact('user', 'module', 'd', 'cfg', 'edit') + ['text' => Digest::text($d, $user['company_name'])]);
+}
+
+// ---------------------------------------------------------------- Risiko kasir
+if ($path === '/app/reports/risk') {
+    [$user, $module, $companyId, $canManage, $scope] = $opsContext('reports', 'risk');
+    $f = Reports::filter($_GET + ['range' => '30d'], $user, $scope, 'store');
+    $rows = Risk::cashiers($companyId, $f['branches'], $f['from'], $f['to']);
+    $uid = (int) ($_GET['user'] ?? 0);
+    $bid = (int) ($_GET['branch_id'] ?? 0);
+    $detail = null;
+    $who = null;
+    foreach ($rows as $r) {
+        if ((int) $r['uid'] === $uid && (int) $r['branch_id'] === $bid) {
+            $who = $r;
+            $detail = Risk::detail($companyId, $uid, $bid, $f['from'], $f['to']);
+        }
+    }
+    $appPage('risk', $module['label'], compact('user', 'module', 'f', 'rows', 'who', 'detail'));
+}
+
+// ---------------------------------------------------------------- PPh Final UMKM
+if ($path === '/app/finance/pph') {
+    [$user, $module, $companyId, $canManage] = $opsContext('finance', 'pph');
+    $edit = $canManage && $user['scope'] === 'company';
+    $year = (int) ($_GET['year'] ?? date('Y', clock()));
+    $year = $year >= 2018 && $year <= (int) date('Y', clock()) ? $year : (int) date('Y', clock());
+    if ($method === 'POST') {
+        if (!$edit) {
+            $deny($user, $module);
+        }
+        try {
+            if (input('action') === 'settings') {
+                $rate = Num::parse(input('pph_rate'), 2);
+                if ($rate === null || bccomp($rate, '5', 2) > 0 || !isset(PphFinal::TAXPAYERS[input('pph_taxpayer')])) {
+                    throw new PosError('Tarif 0–5% dan pilih jenis wajib pajak.');
+                }
+                $changed = Settings::save($companyId, ['pph_enabled' => input('pph_enabled') === '1' ? '1' : '0', 'pph_taxpayer' => input('pph_taxpayer'), 'pph_rate' => rtrim(rtrim($rate, '0'), '.')], (int) $user['id']);
+                if ($changed) {
+                    Audit::log('finance.pph_settings', $companyId, (int) $user['id'], 'settings', null, ['keys' => $changed]);
+                }
+                flash('success', 'Pengaturan PPh Final disimpan.');
+            } else {
+                PphFinal::pay($user, input('period'), input('amount'), input('paid_on'), input('ntpn'));
+                Audit::log('finance.pph_paid', $companyId, (int) $user['id'], 'pph', input('period'), ['amount' => input('amount'), 'ntpn' => input('ntpn')]);
+                flash('success', 'Setoran PPh Final masa ' . input('period') . ' dicatat.');
+            }
+        } catch (PosError $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/finance/pph?year=' . $year);
+    }
+    $cfg = Settings::all($companyId);
+    $y = PphFinal::year($companyId, $year);
+    $appPage('pph', $module['label'], compact('user', 'module', 'cfg', 'y', 'edit', 'year'));
+}
+
+// ---------------------------------------------------------------- Layar antrean (mode TV)
+if ($path === '/app/board') {
+    [$user, $module, $companyId] = $opsContext('transfers', 'requests', 'any');
+    $branch = $user['branch'];
+    $board = Board::build($companyId, (int) $branch['id']);
+    render('app/board', ['title' => 'Antrean ' . $branch['name']], compact('board', 'branch', 'user'), 200, 'app/board-layout');
+    exit;
+}
+
+// ---------------------------------------------------------------- Wizard awal perusahaan
+if ($path === '/app/setup') {
+    [$user, $module, $companyId, $canManage] = $adminContext('settings');
+    if (!$canManage) {
+        $deny($user, $module);
+    }
+    $errors = [];
+    $values = Settings::all($companyId) + ['company_name' => (string) $user['company_name']];
+    if ($method === 'POST') {
+        $action = (string) ($_POST['action'] ?? '');
+        if ($action === 'profile') {
+            [$changed, $errors, $values] = Onboarding::saveProfile($companyId, $_POST, (int) $user['id']);
+            if (!$errors) {
+                if ($changed) {
+                    Audit::log('company.settings_updated', $companyId, (int) $user['id'], 'company', (string) $companyId, ['changed' => $changed, 'via' => 'setup']);
+                }
+                flash('success', 'Profil perusahaan disimpan.');
+                redirect('/app/setup');
+            }
+        } elseif ($action === 'dismiss' || $action === 'resume') {
+            Settings::save($companyId, ['onboarding_dismissed' => $action === 'dismiss' ? '1' : '0'], (int) $user['id']);
+            flash('success', $action === 'dismiss' ? 'Panduan awal disembunyikan dari dashboard. Buka lagi dari System Settings.' : 'Panduan awal ditampilkan lagi di dashboard.');
+            redirect($action === 'dismiss' ? '/app/dashboard' : '/app/setup');
+        }
+    }
+    $steps = Onboarding::steps($companyId);
+    $current = (string) ($_GET['step'] ?? '');
+    if (!isset($steps[$current])) {
+        $current = (string) (array_key_first(array_filter($steps, fn ($s) => !$s['done'])) ?? 'profile');
+    }
+    $dismissed = Settings::get($companyId, 'onboarding_dismissed') === '1';
+    $appPage('setup', 'Panduan Awal', compact('user', 'module', 'steps', 'current', 'values', 'errors', 'dismissed'), $errors ? 422 : 200);
+}
+
+// ---------------------------------------------------------------- Pusat bantuan
+if ($path === '/app/help') {
+    $user = $requireAuth();
+    $q = mb_substr(trim((string) ($_GET['q'] ?? '')), 0, 60);
+    $topics = $user['company_id'] === null ? [] : Help::search($q);
+    $appPage('help', 'Pusat Bantuan', compact('user', 'topics', 'q'));
+}
+
+// ---------------------------------------------------------------- Arsip transaksi lama
+if ($path === '/app/admin/archive') {
+    [$user, $module, $companyId, $canManage] = $adminContext('archive');
+    $latest = Archive::latestCutoff();
+    $before = (string) ($_REQUEST['before'] ?? $latest);
+    if (!preg_match('/^\d{4}-\d{2}$/D', substr($before, 0, 7))) {
+        $before = $latest;
+    }
+    $before = substr($before, 0, 7) . '-01';
+    if ($method === 'POST' && $canManage && ($_POST['action'] ?? '') === 'run') {
+        if (($_POST['confirm'] ?? '') !== 'ARSIP') {
+            flash('error', 'Ketik ARSIP untuk mengonfirmasi.');
+            redirect('/app/admin/archive?before=' . substr($before, 0, 7));
+        }
+        @set_time_limit(0);
+        try {
+            $r = Archive::run($companyId, $before, (int) $user['id']);
+            flash('success', $r['sales'] ? Num::format((string) $r['sales']) . ' penjualan dari ' . $r['months'] . ' bulan dipindah ke arsip. Laporan keuangan tetap utuh.' : 'Tidak ada penjualan yang bisa diarsip sebelum tanggal itu.');
+        } catch (InvalidArgumentException $ex) {
+            flash('error', $ex->getMessage());
+        }
+        redirect('/app/admin/archive');
+    }
+    $preview = Archive::preview($companyId, min($before, $latest));
+    $boundary = Archive::boundary($companyId);
+    $archivedCount = 0;
+    try {
+        $s = db()->prepare('SELECT COUNT(*) FROM arc_sales WHERE company_id = ?');
+        $s->execute([$companyId]);
+        $archivedCount = (int) $s->fetchColumn();
+    } catch (PDOException) {
+    }
+    $appPage('archive', $module['label'], compact('user', 'module', 'canManage', 'latest', 'before', 'preview', 'boundary', 'archivedCount'));
+}
+
+// ---------------------------------------------------------------- Bahasa tampilan
+if ($path === '/app/account/locale' && $method === 'POST') {
+    $user = $requireAuth();
+    $lang = (string) ($_POST['locale'] ?? 'id');
+    $lang = isset(Lang::LANGS[$lang]) ? $lang : 'id';
+    db()->prepare('UPDATE users SET locale = ? WHERE id = ?')->execute([$lang, (int) $user['id']]);
+    Lang::set($lang);
+    $back = (string) ($_POST['back'] ?? '/app/dashboard');
+    redirect(preg_match('#^/app(/[A-Za-z0-9/_-]*)?$#D', $back) ? $back : '/app/dashboard');
 }

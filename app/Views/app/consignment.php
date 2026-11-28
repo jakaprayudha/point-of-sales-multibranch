@@ -1,4 +1,4 @@
-<?php /** @var array $user @var array $suppliers @var ?array $sel @var ?array $pending @var string $to @var array $history @var bool $edit */ ?>
+<?php /** @var array $user @var array $suppliers @var ?array $sel @var ?array $pending @var string $to @var array $history @var bool $edit @var array $aging */ ?>
 <div class="page-title">
     <span class="ico-tile lg warehouse"><?= icon('layers') ?></span>
     <div>
@@ -50,3 +50,21 @@
     </section>
     <?php endif; ?>
 </div>
+
+<section class="panel">
+    <div class="panel-head"><h2>Umur barang titipan</h2><a class="btn btn-ghost btn-sm" href="/app/purchasing/returns/new">Retur ke penitip</a></div>
+    <?php if (!$aging['rows']): ?><p class="muted">Tidak ada stok barang titipan.</p><?php else: ?>
+    <div class="table-wrap"><table class="table compact">
+        <thead><tr><th>Supplier</th><th class="num">0–30 hari</th><th class="num">31–60</th><th class="num">61–90</th><th class="num">&gt; 90 hari</th></tr></thead>
+        <tbody><?php foreach ($aging['buckets'] as $sup => $b): ?><tr><td><b><?= e($sup) ?></b></td><?php foreach (['0-30', '31-60', '61-90', '>90'] as $k): ?><td class="num<?= $k === '>90' && isset($b[$k]) ? ' neg' : '' ?>"><?= isset($b[$k]) ? rp($b[$k]) : '—' ?></td><?php endforeach; ?></tr><?php endforeach; ?></tbody>
+    </table></div>
+    <p class="form-section">Paling lama</p>
+    <div class="table-wrap"><table class="table compact">
+        <thead><tr><th>Barang</th><th>Lokasi</th><th class="num">Sisa</th><th class="num">Nilai pokok</th><th class="num">Umur</th></tr></thead>
+        <tbody><?php foreach (array_slice($aging['rows'], 0, 30) as $r): ?><tr><td class="small"><?= e($r['name']) ?> <?= e((string) $r['color_name']) ?><small class="block mono muted"><?= e($r['sku']) ?><?= $r['ref'] ? ' · ' . e($r['ref']) : '' ?> · <?= e($r['supplier']) ?></small></td>
+            <td class="small"><?= e($r['branch']) ?></td><td class="num"><?= $r['uom'] === 'm' ? Num::length((string) $r['qty']) . ' m' : Num::format((string) $r['qty']) . ' pcs' ?></td><td class="num"><?= rp($r['value']) ?></td>
+            <td class="num"><?= $r['days'] !== null ? (int) $r['days'] . ' hari' : '—' ?></td></tr><?php endforeach; ?></tbody>
+    </table></div>
+    <?php endif; ?>
+</section>
+

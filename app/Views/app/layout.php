@@ -12,7 +12,7 @@ foreach ($user['branches'] as $b) {
 }
 ?>
 <!doctype html>
-<html lang="id">
+<html lang="<?= Lang::current() ?>">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -105,6 +105,25 @@ foreach ($user['branches'] as $b) {
             </details>
             <?php endif; ?>
             <?php endif; ?>
+            <?php if ($user['company_id'] !== null): $helpKey = Help::key($module ?? null); $helpTopic = $helpKey ? Help::topic($helpKey) : null; ?>
+            <details class="helpmenu">
+                <summary class="icon-btn" aria-label="Bantuan untuk halaman ini" data-help-open>?</summary>
+                <div class="help-pop" role="dialog" aria-label="Bantuan">
+                    <?php if ($helpTopic): ?>
+                    <p class="pop-title"><?= e($helpTopic['group']) ?></p>
+                    <h2><?= e($helpTopic['title']) ?></h2>
+                    <p class="muted small"><?= e($helpTopic['summary']) ?></p>
+                    <ol class="help-steps"><?php foreach ($helpTopic['steps'] as $st): ?><li><?= e($st) ?></li><?php endforeach; ?></ol>
+                    <?php foreach ($helpTopic['faq'] as [$fq, $fa]): ?><details class="help-faq"><summary><?= e($fq) ?></summary><p><?= e($fa) ?></p></details><?php endforeach; ?>
+                    <?php if ($helpTopic['tour']): ?><button type="button" class="btn btn-primary btn-sm" data-tour-start>Mulai tur halaman ini</button><?php endif; ?>
+                    <?php else: ?>
+                    <p class="muted small">Belum ada panduan khusus untuk halaman ini.</p>
+                    <?php endif; ?>
+                    <a class="pop-link" href="/app/help">Pusat bantuan · semua panduan</a>
+                </div>
+            </details>
+            <?php if ($helpTopic && $helpTopic['tour']): ?><script type="application/json" id="tour-data"><?= json_encode(['key' => $helpKey, 'steps' => Help::TOURS[$helpKey]], JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script><?php endif; ?>
+            <?php endif; ?>
             <?php if ($user['company_id'] !== null): $unreadN = Notifications::unread((int) $user['id']); ?>
             <a class="bell" href="/app/notifications" aria-label="Notifikasi<?= $unreadN ? ", $unreadN belum dibaca" : '' ?>"><?= icon('bell') ?><?php if ($unreadN): ?><span class="bell-count"><?= $unreadN > 99 ? '99+' : $unreadN ?></span><?php endif; ?></a>
             <?php endif; ?>
@@ -120,6 +139,11 @@ foreach ($user['branches'] as $b) {
                     <a class="menu-row" href="/app/account/password"><?= icon('lock') ?> Ganti password</a>
                     <a class="menu-row" href="/app/account/security"><?= icon('shield') ?> Login 2 langkah</a>
                     <a class="menu-row" href="/app/account/sessions"><?= icon('clock') ?> Perangkat & sesi</a>
+                    <form method="post" action="/app/account/locale">
+                        <?= csrf_field() ?><input type="hidden" name="back" value="<?= e($current) ?>">
+                        <?php $other = Lang::current() === 'en' ? 'id' : 'en'; ?><input type="hidden" name="locale" value="<?= $other ?>">
+                        <button type="submit" class="menu-row" translate="no"><?= icon('swap') ?> <?= $other === 'en' ? 'English' : 'Bahasa Indonesia' ?></button>
+                    </form>
                     <button type="button" class="menu-row" id="pwa-install" hidden><?= icon('download') ?> Pasang aplikasi</button>
                     <form method="post" action="/app/logout">
                         <?= csrf_field() ?>

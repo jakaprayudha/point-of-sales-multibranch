@@ -332,6 +332,7 @@ final class Import
             $mode = match ($mode) {
                 '', 'meter', 'm', 'length', 'roll', 'kain', 'panjang' => 'length',
                 'pcs', 'unit', 'satuan', 'piece', 'buah' => 'unit',
+                'jasa', 'service', 'layanan' => 'service',
                 default => $mode,
             };
             $in = [

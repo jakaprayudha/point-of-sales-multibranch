@@ -1,5 +1,5 @@
 <?php
-/** @var ?array $customer @var array $old @var array $errors @var array $groups @var bool $canManage @var bool $canReceive @var array $history @var array $ar @var array $user @var ?array $loyalty */
+/** @var ?array $customer @var array $old @var array $errors @var array $groups @var bool $canManage @var bool $canReceive @var array $history @var array $ar @var array $user @var ?array $loyalty @var array $credit @var array $special */
 $f = fn (string $k) => (string) ($old[$k] ?? '');
 $isHo = $user['scope'] === 'company';
 $outstanding = $customer ? $customer['outstanding'] : '0';
@@ -98,6 +98,45 @@ $openAr = array_values(array_map(fn ($x) => $x + ['open_amount' => bcsub($x['amo
     </section>
     <?php endif; ?>
 </div>
+
+<?php if ($customer): $editPrice = $canManage && $user['scope'] === 'company'; ?>
+<section class="panel" id="harga">
+    <div class="panel-head"><h2>Harga khusus</h2><span class="muted small">berlaku otomatis di POS dan pesanan untuk pelanggan ini</span></div>
+    <?php if ($special): ?><div class="table-wrap"><table class="table compact">
+        <thead><tr><th>Barang</th><th class="num">Harga dasar</th><th class="num">Harga khusus</th><th></th></tr></thead>
+        <tbody><?php foreach ($special as $sp): ?><tr><td><?= e($sp['name']) ?> <?= e((string) $sp['color_name']) ?><small class="block mono muted"><?= e($sp['sku']) ?></small></td>
+            <td class="num"><?= rp($sp['base_price']) ?></td><td class="num"><b><?= rp($sp['price']) ?></b><?= $sp['sell_mode'] === 'length' ? '/m' : '' ?></td>
+            <td><?php if ($editPrice): ?><form method="post" action="/app/customers/list/<?= (int) $customer['id'] ?>"><?= csrf_field() ?><input type="hidden" name="action" value="price_delete"><input type="hidden" name="id" value="<?= (int) $sp['id'] ?>"><button class="btn btn-ghost btn-sm danger" type="submit">Hapus</button></form><?php endif; ?></td></tr><?php endforeach; ?></tbody>
+    </table></div><?php else: ?><p class="muted">Belum ada harga khusus.</p><?php endif; ?>
+    <?php if ($editPrice): ?>
+    <form method="post" action="/app/customers/list/<?= (int) $customer['id'] ?>" class="field-row" style="margin-top:10px">
+        <?= csrf_field() ?><input type="hidden" name="action" value="price">
+        <?= form_field('price_sku', 'SKU', 'text', '', null, ['required' => true, 'class' => 'upper mono', 'maxlength' => 50]) ?>
+        <?= form_field('price_value', 'Harga khusus (Rp)', 'text', '', null, ['required' => true, 'inputmode' => 'numeric']) ?>
+        <button class="btn btn-ghost btn-sm" type="submit">Simpan harga</button>
+    </form>
+    <?php endif; ?>
+</section>
+<?php endif; ?>
+
+<?php if ($customer): $canTopup = $user['branch'] && Company::kind($user['branch']['type']) === 'store' && Auth::can('finance.cash.manage'); ?>
+<section class="panel" id="saldo">
+    <div class="panel-head"><h2>Saldo pelanggan</h2><b><?= rp($customer['credit_balance'] ?? 0) ?></b></div>
+    <div class="dash-cols even">
+        <div><?php if ($credit): ?><ul class="doc-list"><?php foreach ($credit as $l): ?><li><span><?= e(StoreCredit::KINDS[$l['kind']] ?? $l['kind']) ?><small><?= e(format_datetime($l['created_at'])) ?> · <?= e((string) $l['doc_no']) ?><?= $l['method'] ? ' · ' . e(Pos::PAYMENT_LABELS[$l['method']] ?? $l['method']) : '' ?></small></span>
+            <b class="<?= (float) $l['amount'] < 0 ? 'neg' : 'pos' ?>"><?= (float) $l['amount'] > 0 ? '+' : '' ?><?= rp($l['amount']) ?></b></li><?php endforeach; ?></ul><?php else: ?><p class="muted">Belum ada mutasi saldo.</p><?php endif; ?></div>
+        <?php if ($canTopup): ?>
+        <form method="post" action="/app/customers/list/<?= (int) $customer['id'] ?>" class="stack-form" data-confirm="Isi ulang saldo <?= e($customer['name']) ?>?">
+            <?= csrf_field() ?><input type="hidden" name="action" value="topup">
+            <?= form_field('topup_amount', 'Nominal isi ulang (Rp)', 'text', '', null, ['required' => true, 'inputmode' => 'numeric', 'maxlength' => 13]) ?>
+            <?= form_select('topup_method', 'Dibayar dengan', Pos::PAYMENT_METHODS, 'cash') ?>
+            <?= form_field('topup_note', 'Catatan', 'text', '', null, ['maxlength' => 255]) ?>
+            <button class="btn btn-primary" type="submit">Isi ulang saldo</button>
+        </form>
+        <?php else: ?><p class="small muted">Isi ulang dilakukan di kasir cabang (shift berjalan). Saldo dipakai sebagai metode bayar "Saldo" di POS.</p><?php endif; ?>
+    </div>
+</section>
+<?php endif; ?>
 
 <?php if ($loyalty): ?>
 <section class="panel" id="poin">

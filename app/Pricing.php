@@ -14,7 +14,7 @@ final class Pricing
      * Tingkatan harga untuk satu varian: [{min, price, source}] dengan min dalam satuan dasar (meter/pcs).
      * Harga dalam rupiah bulat, sama dengan perhitungan POS.
      */
-    public static function tiers(int $companyId, int $branchId, ?int $groupId, int $variantId): array
+    public static function tiers(int $companyId, int $branchId, ?int $groupId, int $variantId, ?int $customerId = null): array
     {
         $stmt = db()->prepare('SELECT v.price, p.category_id, c.parent_id FROM product_variants v JOIN products p ON p.id = v.product_id
             LEFT JOIN product_categories c ON c.id = p.category_id WHERE v.id = ? AND v.company_id = ?');
@@ -30,6 +30,14 @@ final class Pricing
             $g = Customers::findGroup($companyId, $groupId);
             if ($g && $g['is_active'] && bccomp($g['discount_pct'], '0', 2) > 0) {
                 $tiers[] = ['min' => '0', 'price' => $pct($g['discount_pct']), 'source' => 'Kelompok ' . $g['name']];
+            }
+        }
+        // Harga khusus pelanggan untuk varian ini.
+        if ($customerId) {
+            $cp = db()->prepare('SELECT price FROM customer_prices WHERE company_id = ? AND customer_id = ? AND variant_id = ?');
+            $cp->execute([$companyId, $customerId, $variantId]);
+            if (($special = $cp->fetchColumn()) !== false) {
+                $tiers[] = ['min' => '0', 'price' => Num::round((string) $special, 0), 'source' => 'Harga khusus pelanggan'];
             }
         }
         $cats = array_values(array_filter([(int) $v['category_id'], (int) $v['parent_id']]));
@@ -267,4 +275,37 @@ final class Pricing
         }
         return ['voucher' => $v, 'amount' => bcadd($amount, '0', 2)];
     }
+
+    // ------------------------------------------------------------------ Harga khusus pelanggan
+
+    public static function customerPrices(int $companyId, int $customerId): array
+    {
+        $stmt = db()->prepare('SELECT cp.id, cp.price, v.sku, v.price AS base_price, v.color_name, p.name, p.sell_mode FROM customer_prices cp JOIN product_variants v ON v.id = cp.variant_id
+            JOIN products p ON p.id = v.product_id WHERE cp.company_id = ? AND cp.customer_id = ? ORDER BY p.name, v.color_name');
+        $stmt->execute([$companyId, $customerId]);
+        return $stmt->fetchAll();
+    }
+
+    public static function saveCustomerPrice(array $user, int $customerId, string $sku, string $priceRaw): array
+    {
+        $companyId = (int) $user['company_id'];
+        $stmt = db()->prepare('SELECT v.id, v.price FROM product_variants v WHERE v.company_id = ? AND v.sku = ?');
+        $stmt->execute([$companyId, strtoupper(trim($sku))]);
+        $v = $stmt->fetch() ?: throw new PosError('SKU tidak ditemukan.');
+        $price = Num::parse(str_replace('.', '', trim($priceRaw)), 0);
+        if ($price === null || Num::isZero($price)) {
+            throw new PosError('Isi harga khusus.');
+        }
+        if (bccomp($price, (string) $v['price'], 2) >= 0) {
+            throw new PosError('Harga khusus harus di bawah harga dasar (Rp ' . Num::format((string) $v['price']) . ').');
+        }
+        if (!Customers::find($companyId, $customerId)) {
+            throw new PosError('Pelanggan tidak ditemukan.');
+        }
+        db()->prepare('INSERT INTO customer_prices (company_id, customer_id, variant_id, price, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE price = VALUES(price), created_by = VALUES(created_by), created_at = VALUES(created_at)')
+            ->execute([$companyId, $customerId, $v['id'], $price, $user['id'], now()]);
+        return ['variant_id' => (int) $v['id'], 'price' => $price];
+    }
 }
+

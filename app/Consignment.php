@@ -87,4 +87,29 @@ final class Consignment
         $stmt->execute([$companyId]);
         return $stmt->fetchAll();
     }
+
+    /** Umur stok titipan per supplier: kain per roll (sejak diterima), pcs per lokasi (sejak penerimaan terakhir). */
+    public static function aging(int $companyId): array
+    {
+        $today = strtotime(today());
+        $out = [];
+        $s = db()->prepare("SELECT s.name AS supplier, b.code AS branch, v.sku, p.name, v.color_name, r.roll_code AS ref, r.remaining_length AS qty, COALESCE(r.unit_cost, v.cost_price, 0) AS cost, r.received_at AS since, 'm' AS uom
+            FROM rolls r JOIN product_variants v ON v.id = r.variant_id JOIN products p ON p.id = v.product_id JOIN suppliers s ON s.id = p.consignment_supplier_id JOIN branches b ON b.id = r.branch_id
+            WHERE r.company_id = ? AND r.remaining_length > 0 AND r.status IN ('available', 'partial', 'damaged', 'quarantine')
+            UNION ALL
+            SELECT s.name, b.code, v.sku, p.name, v.color_name, NULL, ib.qty, COALESCE(v.last_cost, v.cost_price, 0),
+                (SELECT MAX(m.created_at) FROM inventory_movements m WHERE m.variant_id = v.id AND m.branch_id = ib.branch_id AND m.qty > 0), 'pcs'
+            FROM inventory_balances ib JOIN product_variants v ON v.id = ib.variant_id JOIN products p ON p.id = v.product_id JOIN suppliers s ON s.id = p.consignment_supplier_id JOIN branches b ON b.id = ib.branch_id
+            WHERE ib.company_id = ? AND ib.qty > 0 ORDER BY since");
+        $s->execute([$companyId, $companyId]);
+        foreach ($s->fetchAll() as $r) {
+            $days = $r['since'] ? (int) floor(($today - strtotime(substr($r['since'], 0, 10))) / 86400) : null;
+            $bucket = $days === null ? '>90' : ($days <= 30 ? '0-30' : ($days <= 60 ? '31-60' : ($days <= 90 ? '61-90' : '>90')));
+            $value = Num::round(bcmul((string) $r['qty'], (string) $r['cost'], 4), 0);
+            $out['rows'][] = $r + ['days' => $days, 'bucket' => $bucket, 'value' => $value];
+            $out['buckets'][$r['supplier']][$bucket] = bcadd($out['buckets'][$r['supplier']][$bucket] ?? '0', $value, 0);
+        }
+        return $out + ['rows' => [], 'buckets' => []];
+    }
 }
+

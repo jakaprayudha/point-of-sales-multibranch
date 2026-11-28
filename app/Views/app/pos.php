@@ -38,13 +38,14 @@
 <div class="notice info order-banner"><?= icon('clipboard') ?><span>Memproses pesanan <b class="mono"><?= e($order['order_no']) ?></b> · <?= e($order['customer_name']) ?>
     · uang muka Rp <?= Num::format($order['dp_amount']) ?>. Barang pesanan sudah ada di keranjang dari roll yang direservasi. <a href="/app/sales/pos">Batal proses</a></span></div>
 <?php endif; ?>
+<?php if ($js = Lang::jsDict()): ?><script type="application/json" id="i18n-js"><?= json_encode($js, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?></script><?php endif; ?>
 <div class="pos" id="pos"
      data-order='<?= $order ? e(json_encode(['id' => (int) $order['id'], 'no' => $order['order_no'], 'customer' => $order['customer_name'], 'dp' => (int) $order['dp_amount'], 'cart' => $order['cart']], JSON_UNESCAPED_UNICODE)) : '' ?>'
      data-csrf="<?= e(csrf_token()) ?>"
      data-qris="<?= Payments::enabled() ? Payments::provider() : '' ?>"
      data-branch-id="<?= (int) $branch['id'] ?>" data-branch-code="<?= e($branch['code']) ?>" data-user-id="<?= (int) $user['id'] ?>"
      data-discount-limit="<?= $discountLimit ?>"
-     data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS + [Pos::CREDIT => 'Tempo'] + (Loyalty::enabled((int) $user['company_id']) ? [Loyalty::METHOD => 'Poin'] : []), JSON_UNESCAPED_UNICODE)) ?>'>
+     data-length-decimals="<?= Settings::lengthDecimals((int) $user['company_id'], 'm') ?>"     data-methods='<?= e(json_encode(Pos::PAYMENT_METHODS + [Pos::CREDIT => 'Tempo'] + (Loyalty::enabled((int) $user['company_id']) ? [Loyalty::METHOD => 'Poin'] : []) + [StoreCredit::METHOD => 'Saldo'], JSON_UNESCAPED_UNICODE)) ?>'>
 
     <header class="pos-bar">
         <div class="pos-where"><span class="ico-tile sm store"><?= icon('store') ?></span>

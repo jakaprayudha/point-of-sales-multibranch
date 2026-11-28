@@ -276,6 +276,39 @@ if ($path === '/app/customers/list' || preg_match('#^/app/customers/list/(new|\d
                 flash('success', $customer['is_active'] ? 'Pelanggan dinonaktifkan.' : 'Pelanggan diaktifkan.');
                 redirect("/app/customers/list/{$customer['id']}");
             }
+            if (in_array($action, ['price', 'price_delete'], true) && $customer) {
+                try {
+                    if (!$canManage || $user['scope'] !== 'company') {
+                        throw new PosError('Harga khusus pelanggan diatur kantor pusat.');
+                    }
+                    if ($action === 'price') {
+                        $r = Pricing::saveCustomerPrice($user, (int) $customer['id'], input('price_sku'), input('price_value'));
+                        Audit::log('customers.price_set', $companyId, (int) $user['id'], 'customer', (string) $customer['id'], ['sku' => strtoupper(input('price_sku')), 'price' => $r['price']]);
+                        flash('success', 'Harga khusus ' . strtoupper(input('price_sku')) . ' disimpan.');
+                    } else {
+                        db()->prepare('DELETE FROM customer_prices WHERE id = ? AND customer_id = ? AND company_id = ?')->execute([(int) input('id'), $customer['id'], $companyId]);
+                        Audit::log('customers.price_removed', $companyId, (int) $user['id'], 'customer', (string) $customer['id'], ['id' => input('id')]);
+                        flash('success', 'Harga khusus dihapus.');
+                    }
+                } catch (PosError $ex) {
+                    flash('error', $ex->getMessage());
+                }
+                redirect("/app/customers/list/{$customer['id']}#harga");
+            }
+            if ($action === 'topup' && $customer) {
+                try {
+                    $shift = $user['branch'] && Company::kind($user['branch']['type']) === 'store' ? Pos::openShift($user, (int) $user['branch']['id']) : null;
+                    if (!$shift || !Auth::can('finance.cash.manage')) {
+                        throw new PosError('Isi ulang saldo dilakukan kasir dengan shift berjalan di cabang.');
+                    }
+                    $r = StoreCredit::topup($user, $shift, (int) $customer['id'], input('topup_amount'), input('topup_method'), input('topup_note'));
+                    Audit::log('customers.credit_topup', $companyId, (int) $user['id'], 'customer', (string) $customer['id'], ['doc_no' => $r['doc_no'], 'amount' => $r['amount'], 'method' => input('topup_method')]);
+                    flash('success', "Saldo diisi Rp " . Num::format($r['amount']) . ". Saldo sekarang Rp " . Num::format($r['balance']) . '.');
+                } catch (PosError $ex) {
+                    flash('error', $ex->getMessage());
+                }
+                redirect("/app/customers/list/{$customer['id']}#saldo");
+            }
             if ($action === 'points' && $customer) {
                 try {
                     if (!Auth::can('customers.loyalty.manage')) {
@@ -307,7 +340,7 @@ if ($path === '/app/customers/list' || preg_match('#^/app/customers/list/(new|\d
         $loyalty = $customer && Loyalty::enabled($companyId) ? Loyalty::summary($companyId, $customer) + ['ledger' => Loyalty::ledger($companyId, (int) $customer['id'], 30), 'vouchers' => Loyalty::vouchersFor($companyId, (int) $customer['id'])] : null;
         $ar = $customer ? Finance::customerReceivables($companyId, (int) $customer['id']) : ['receivables' => [], 'receipts' => []];
         $module = $module + ['crumb' => $customer ? $customer['name'] : 'Pelanggan baru'];
-        $appPage('customer', $customer ? $customer['name'] : 'Pelanggan Baru', compact('user', 'module', 'customer', 'old', 'errors', 'groups', 'canManage', 'canReceive', 'history', 'ar', 'loyalty'), $errors ? 422 : 200);
+        $appPage('customer', $customer ? $customer['name'] : 'Pelanggan Baru', compact('user', 'module', 'customer', 'old', 'errors', 'groups', 'canManage', 'canReceive', 'history', 'ar', 'loyalty') + ['credit' => $customer ? StoreCredit::ledger($companyId, (int) $customer['id']) : [], 'special' => $customer ? Pricing::customerPrices($companyId, (int) $customer['id']) : []], $errors ? 422 : 200);
     }
     $filter = ['q' => trim((string) ($_GET['q'] ?? '')), 'type' => (string) ($_GET['type'] ?? ''), 'group' => (int) ($_GET['group'] ?? 0), 'status' => (string) ($_GET['status'] ?? '')];
     $customers = Customers::list($companyId, $filter);

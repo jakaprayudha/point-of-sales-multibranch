@@ -66,8 +66,11 @@ final class Pos
     /** Pembayaran tempo: menjadi piutang pelanggan, dalam batas kredit pelanggan. */
     public const CREDIT = 'tempo';
 
+    /** Tukar barang: kredit dari retur dipakai membayar belanja pengganti. */
+    public const EXCHANGE = 'exchange';
+
     /** Label untuk tampilan, termasuk uang muka pesanan dan tempo yang tidak termasuk metode kas. */
-    public const PAYMENT_LABELS = self::PAYMENT_METHODS + ['tempo' => 'Tempo (piutang)', 'dp' => 'Uang muka pesanan', 'points' => 'Poin loyalitas'];
+    public const PAYMENT_LABELS = self::PAYMENT_METHODS + ['tempo' => 'Tempo (piutang)', 'dp' => 'Uang muka pesanan', 'points' => 'Poin loyalitas', 'exchange' => 'Tukar barang', 'saldo' => 'Saldo pelanggan'];
 
     /**
      * Batas diskon transaksi (persen dari subtotal): nilai terbesar dari peran pengguna, diatur di Users & Roles.
@@ -147,6 +150,9 @@ final class Pos
             if (Remnants::enabled($companyId)) {
                 $variant['remnant_pct'] = (float) Remnants::config($companyId)['pct'];
             }
+            $rp = db()->prepare('SELECT roll_price FROM product_variants WHERE id = ?');
+            $rp->execute([$variantId]);
+            $variant['roll_price'] = ($x = $rp->fetchColumn()) ? (int) $x : null;
         }
         return $variant;
     }
@@ -241,7 +247,7 @@ final class Pos
             'sell_mode' => $r['sell_mode'],
             'base_uom' => $r['base_uom'],
             'price' => $r['price'],
-            'stock' => $isLength ? $r['roll_stock'] : (string) ($r['unit_stock'] ?? '0'),
+            'stock' => $isLength ? $r['roll_stock'] : ($r['sell_mode'] === 'service' ? '999999' : (string) ($r['unit_stock'] ?? '0')),
             'roll_count' => (int) $r['roll_count'],
             'label' => trim($r['product_name'] . ' ' . ($r['color_name'] ?? '') . ($r['pattern'] ? ' ' . $r['pattern'] : '')),
         ];
@@ -301,9 +307,13 @@ final class Pos
         $stmt->execute([$shift['id']]);
         $expenses = (string) $stmt->fetchColumn();
 
-        $cashIn = bcsub(bcsub(bcadd($cashIn, $dpCash, 2), $ret['cash'], 2), $expenses, 2);
+        // Isi ulang saldo pelanggan tunai masuk laci.
+        $topups = StoreCredit::shiftTopups((int) $shift['id']);
+        $cashIn = bcadd(bcsub(bcsub(bcadd($cashIn, $dpCash, 2), $ret['cash'], 2), $expenses, 2), (string) ($topups['cash'] ?? '0'), 2);
         return [
             'expenses' => $expenses,
+            'topups' => (string) array_sum(array_map('floatval', $topups)),
+            'topups_cash' => (string) ($topups['cash'] ?? '0'),
             'trx' => (int) $sum['trx'],
             'sales' => $sum['sales'],
             'by_method' => $byMethod,
@@ -414,11 +424,11 @@ final class Pos
                             $rollNeed[(int) $r['roll_id']] = bcadd($rollNeed[(int) $r['roll_id']] ?? '0', $r['qty'], 3);
                         }
                     }
-                    if ($variant['sell_mode'] !== 'length') {
+                    if ($variant['sell_mode'] === 'unit') {
                         $unitNeed[(int) $variant['id']] = bcadd($unitNeed[(int) $variant['id']] ?? '0', $ol['base_qty'], 3);
                     }
                     $lines[] = ['variant' => $variant, 'uom' => $ol['uom'], 'qty' => $ol['qty'], 'base' => $ol['base_qty'],
-                        'allocs' => $allocs, 'price' => $ol['unit_price'], 'total' => $ol['line_total']];
+                        'allocs' => $allocs, 'price' => $ol['unit_price'], 'total' => $ol['line_total'], 'from_order' => true];
                 }
             }
 
@@ -456,10 +466,13 @@ final class Pos
                     }
                     $base = $qty;
                     $allocs = [];
-                    $unitNeed[(int) $variant['id']] = bcadd($unitNeed[(int) $variant['id']] ?? '0', $qty, 3);
+                    // Jasa tidak punya stok.
+                    if ($variant['sell_mode'] === 'unit') {
+                        $unitNeed[(int) $variant['id']] = bcadd($unitNeed[(int) $variant['id']] ?? '0', $qty, 3);
+                    }
                 }
                 // Harga dari pricing engine (kelompok pelanggan, price list, minimum qty), dihitung di server.
-                $price = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $variant['id']), $base)['price'];
+                $price = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $variant['id'], $cust ? (int) $cust['id'] : null), $base)['price'];
                 // Kain sisa: seluruh sisa satu roll pendek dijual dengan harga kain sisa (divalidasi setelah roll dikunci).
                 $remnant = !empty($in['remnant']) && $variant['sell_mode'] === 'length';
                 if ($remnant) {
@@ -498,7 +511,22 @@ final class Pos
                 }
                 $rolls[$rollId] = $roll;
             }
-            foreach ($lines as $i => $line) {
+            foreach ($lines as $i => &$line) {
+                // Harga roll utuh: semua roll pada baris diambil utuh dan belum pernah dipotong.
+                if (empty($line['from_order']) && empty($line['remnant']) && $line['variant']['sell_mode'] === 'length' && $line['variant']['roll_price'] !== null && $line['allocs']) {
+                    $whole = true;
+                    foreach ($line['allocs'] as $rid => $len) {
+                        $rl = $rolls[$rid];
+                        if (bccomp($len, (string) $rl['remaining_length'], 3) !== 0 || bccomp((string) $rl['remaining_length'], (string) $rl['initial_length'], 3) !== 0) {
+                            $whole = false;
+                        }
+                    }
+                    $rp = Num::round((string) $line['variant']['roll_price'], 0);
+                    if ($whole && bccomp($rp, $line['price'], 2) < 0) {
+                        $line['price'] = $rp;
+                        $line['total'] = Num::round(bcmul($rp, $line['base'], 6), 0);
+                    }
+                }
                 if (!empty($line['remnant'])) {
                     $rid = (int) array_key_first($line['allocs']);
                     if (!Remnants::isRemnant($companyId, (string) $rolls[$rid]['remaining_length']) || bccomp($line['base'], $rolls[$rid]['remaining_length'], 3) !== 0
@@ -512,6 +540,7 @@ final class Pos
                     }
                 }
             }
+            unset($line);
             // ---- Kunci dan validasi stok satuan.
             ksort($unitNeed);
             foreach ($unitNeed as $variantId => $need) {
@@ -563,6 +592,8 @@ final class Pos
             $cash = '0';
             $credit = '0';
             $pointsAmount = '0';
+            $saldoAmount = '0';
+            $exchangeReturns = [];
             // Uang muka pesanan dihitung sebagai bagian pembayaran (bukan kas baru di shift ini).
             if (bccomp($dp, '0', 2) > 0) {
                 $payments[] = ['method' => 'dp', 'amount' => $dp, 'reference' => $order['order_no']];
@@ -571,8 +602,26 @@ final class Pos
             foreach ($paymentsIn as $p) {
                 $method = (string) ($p['method'] ?? '');
                 $amount = Num::parse((string) ($p['amount'] ?? ''), 2);
-                if ((!isset(self::PAYMENT_METHODS[$method]) && $method !== self::CREDIT && $method !== Loyalty::METHOD) || $amount === null || Num::isZero($amount)) {
+                if ((!isset(self::PAYMENT_METHODS[$method]) && !in_array($method, [self::CREDIT, Loyalty::METHOD, self::EXCHANGE, StoreCredit::METHOD], true)) || $amount === null || Num::isZero($amount)) {
                     throw new PosError('Pembayaran tidak valid.');
+                }
+                if ($method === self::EXCHANGE) {
+                    // Kredit tukar dari retur di cabang ini, belum dipakai/dicairkan, dipakai penuh.
+                    $stmt = $pdo->prepare("SELECT id, return_no, refund_amount FROM sales_returns WHERE id = ? AND company_id = ? AND branch_id = ? AND refund_method = 'exchange'
+                        AND exchange_sale_id IS NULL AND exchange_closed_at IS NULL FOR UPDATE");
+                    $stmt->execute([(int) ($p['return_id'] ?? 0), $companyId, $branchId]);
+                    $exRet = $stmt->fetch() ?: throw new PosError('Kredit tukar barang tidak ditemukan atau sudah dipakai.');
+                    if (bccomp($amount, (string) $exRet['refund_amount'], 2) !== 0) {
+                        throw new PosError('Kredit tukar barang harus dipakai penuh (Rp ' . Num::format((string) $exRet['refund_amount']) . ').');
+                    }
+                    $p['reference'] = $exRet['return_no'];
+                    $exchangeReturns[] = (int) $exRet['id'];
+                }
+                if ($method === StoreCredit::METHOD) {
+                    if (!$cust) {
+                        throw new PosError('Pembayaran saldo hanya untuk pelanggan terdaftar.');
+                    }
+                    $saldoAmount = bcadd($saldoAmount, $amount, 2);
                 }
                 if ($method === Loyalty::METHOD) {
                     if (!$cust) {
@@ -610,6 +659,9 @@ final class Pos
             // Kembalian hanya dari uang tunai; pembayaran non-tunai tidak boleh melebihi total.
             if (bccomp($change, $cash, 2) > 0) {
                 throw new PosError('Pembayaran non-tunai melebihi total belanja.');
+            }
+            if (bccomp($saldoAmount, '0', 2) > 0) {
+                StoreCredit::check($companyId, (int) $cust['id'], $saldoAmount);
             }
             $pointsUsed = bccomp($pointsAmount, '0', 2) > 0 ? Loyalty::pointsFor($companyId, (int) $cust['id'], $pointsAmount) : 0;
             foreach ($payments as &$p) {
@@ -685,7 +737,7 @@ final class Pos
                     $insAlloc->execute([$lineId, $rollId, $len]);
                     $insMove->execute([$companyId, $branchId, $v['id'], $rollId, '-' . $len, 'm', $saleId, $user['id'], $now]);
                 }
-                if ($v['sell_mode'] !== 'length') {
+                if ($v['sell_mode'] === 'unit') {
                     $insMove->execute([$companyId, $branchId, $v['id'], null, '-' . $line['base'], 'pcs', $saleId, $user['id'], $now]);
                 }
             }
@@ -705,6 +757,12 @@ final class Pos
                 if (!empty($p['intent'])) {
                     $pdo->prepare('UPDATE payment_intents SET sale_id = ? WHERE id = ? AND sale_id IS NULL')->execute([$saleId, $p['intent']['id']]);
                 }
+            }
+            if (bccomp($saldoAmount, '0', 2) > 0) {
+                StoreCredit::spend($companyId, (int) $cust['id'], $saleId, $saleNo, $saldoAmount, $branchId, (int) $user['id']);
+            }
+            foreach ($exchangeReturns as $rid) {
+                $pdo->prepare('UPDATE sales_returns SET exchange_sale_id = ? WHERE id = ?')->execute([$saleId, $rid]);
             }
             $earned = $cust ? Loyalty::onSale($companyId, $cust, $saleId, $saleNo, $total, $pointsUsed, $pointsAmount, (int) $user['id']) : 0;
             $pdo->commit();
@@ -832,7 +890,7 @@ final class Pos
     }
 
     /** Promo otomatis untuk isi keranjang (harga dihitung ulang di server seperti saat checkout). */
-    public static function promoPreview(int $companyId, int $branchId, ?int $groupId, array $in): array
+    public static function promoPreview(int $companyId, int $branchId, ?int $groupId, array $in, ?int $customerId = null): array
     {
         $lines = [];
         foreach ($in as $l) {
@@ -841,7 +899,7 @@ final class Pos
             if (!$v || $base === null || Num::isZero($base)) {
                 continue;
             }
-            $price = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $v['id']), $base)['price'];
+            $price = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $v['id'], $customerId), $base)['price'];
             $lines[] = ['product_id' => $v['product_id'], 'category_id' => $v['category_id'], 'category_parent' => $v['category_parent'], 'base' => $base,
                 'total' => Num::round(bcmul($price, $base, 6), 0)];
         }
@@ -851,7 +909,7 @@ final class Pos
 
     private static function lockVariant(int $companyId, int $variantId): array|false
     {
-        $stmt = db()->prepare('SELECT v.id, v.sku, v.color_name, v.pattern, v.price, v.cost_price, p.name AS product_name, p.sell_mode,
+        $stmt = db()->prepare('SELECT v.id, v.sku, v.color_name, v.pattern, v.price, v.roll_price, v.cost_price, p.name AS product_name, p.sell_mode,
                 p.id AS product_id, p.category_id, c.parent_id AS category_parent
             FROM product_variants v JOIN products p ON p.id = v.product_id LEFT JOIN product_categories c ON c.id = p.category_id
             WHERE v.id = ? AND v.company_id = ? AND v.is_active = 1 AND p.is_active = 1');

@@ -35,7 +35,17 @@
             <div><dt>Nilai barang</dt><dd>Rp <?= Num::format($ret['gross_amount']) ?></dd></div>
             <?php if (bccomp($ret['gross_amount'], $ret['refund_amount'], 2) !== 0): ?><div><dt>Porsi diskon</dt><dd>− Rp <?= Num::format(bcsub($ret['gross_amount'], $ret['refund_amount'], 2)) ?></dd></div><?php endif; ?>
             <div class="kv-strong"><dt>Dikembalikan</dt><dd>Rp <?= Num::format($ret['refund_amount']) ?></dd></div>
-            <div><dt>Melalui</dt><dd><?= e(Pos::PAYMENT_LABELS[$ret['refund_method']] ?? $ret['refund_method']) ?></dd></div>
+            <div><dt>Melalui</dt><dd><?= e(Pos::PAYMENT_LABELS[$ret['refund_method']] ?? $ret['refund_method']) ?><?= $ret['exchange_closed_at'] ? ' (dicairkan dari kredit tukar)' : '' ?></dd></div>
         </dl>
+        <?php if ($ret['refund_method'] === Pos::EXCHANGE): ?>
+            <?php if ($ret['exchange_sale_id']): ?>
+            <p class="notice success"><?= icon('check') ?><span>Kredit tukar dipakai di <a href="/app/sales/history/<?= (int) $ret['exchange_sale_id'] ?>">transaksi pengganti</a>.</span></p>
+            <?php elseif (Auth::can('sales.returns.manage')): ?>
+            <div class="actions-row">
+                <a class="btn btn-primary" href="/app/sales/pos?exchange=<?= (int) $ret['id'] ?>"><?= icon('scan') ?> Pilih barang pengganti di POS</a>
+                <form method="post" action="/app/sales/returns/<?= (int) $ret['id'] ?>" data-confirm="Batalkan tukar dan kembalikan Rp <?= Num::format($ret['refund_amount']) ?> tunai?"><?= csrf_field() ?><input type="hidden" name="action" value="exchange_cash"><button class="btn btn-ghost" type="submit">Batal tukar, kembalikan tunai</button></form>
+            </div>
+            <?php endif; ?>
+        <?php endif; ?>
     </section>
 </div>

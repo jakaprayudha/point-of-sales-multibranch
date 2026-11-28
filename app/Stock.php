@@ -142,7 +142,7 @@ final class Stock
     {
         $in = self::in($branchIds);
         $ids = $branchIds ?: [0];
-        $where = ['v.company_id = ?', 'v.is_active = 1'];
+        $where = ['v.company_id = ?', 'v.is_active = 1', "p.sell_mode <> 'service'"];
         $params = [$companyId];
         if (($f['q'] ?? '') !== '') {
             $like = '%' . addcslashes($f['q'], '%_\\') . '%';
@@ -187,8 +187,12 @@ final class Stock
             WHERE t.company_id = ? AND t.to_branch_id IN ($in) AND t.status = 'dispatched' AND p.sell_mode = 'unit' GROUP BY tl.variant_id", array_merge([$companyId], $ids));
         $minQty = $map("SELECT variant_id, SUM(min_qty) FROM stock_rules WHERE company_id = ? AND branch_id IN ($in) GROUP BY variant_id", array_merge([$companyId], $ids));
         $target = $map("SELECT variant_id, SUM(target_qty) FROM stock_rules WHERE company_id = ? AND branch_id IN ($in) GROUP BY variant_id", array_merge([$companyId], $ids));
-        $lastSale = $map("SELECT variant_id, MAX(created_at) FROM inventory_movements WHERE company_id = ? AND branch_id IN ($in) AND type = 'sales_issue' GROUP BY variant_id", array_merge([$companyId], $ids));
-        $firstIn = $map("SELECT variant_id, MIN(created_at) FROM inventory_movements WHERE company_id = ? AND branch_id IN ($in) AND qty > 0 GROUP BY variant_id", array_merge([$companyId], $ids));
+        // Per lokasi+varian dulu agar MySQL memakai loose index scan, lalu digabung per varian.
+        $lastSale = $map("SELECT variant_id, MAX(t) FROM (SELECT branch_id, variant_id, MAX(created_at) AS t FROM inventory_movements
+            WHERE branch_id IN ($in) AND type = 'sales_issue' GROUP BY branch_id, variant_id) x GROUP BY variant_id", $ids);
+        // Mutasi pertama di suatu lokasi selalu barang masuk (stok tidak bisa minus).
+        $firstIn = $map("SELECT variant_id, MIN(t) FROM (SELECT branch_id, variant_id, MIN(created_at) AS t FROM inventory_movements
+            WHERE branch_id IN ($in) GROUP BY branch_id, variant_id) x GROUP BY variant_id", $ids);
 
         $deadBefore = date('Y-m-d H:i:s', clock() - self::DEAD_DAYS * 86400);
         $kpi = ['skus' => 0, 'rolls' => 0, 'length' => '0', 'pcs' => '0', 'reserved_len' => '0', 'transit_len' => '0', 'damaged_len' => '0',

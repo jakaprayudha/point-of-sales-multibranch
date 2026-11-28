@@ -32,7 +32,7 @@ final class Purchasing
         'quality' => 'Kualitas di bawah standar',
         'excess' => 'Kelebihan kirim',
     ];
-    public const SETTLEMENTS = ['payable' => 'Potong hutang supplier', 'refund' => 'Supplier mengembalikan uang'];
+    public const SETTLEMENTS = ['payable' => 'Potong hutang supplier', 'refund' => 'Supplier mengembalikan uang', 'consignment' => 'Barang titipan dikembalikan (tanpa hutang/uang)'];
 
     /** Batas nilai PO tanpa persetujuan kantor pusat (bisa diubah di System Settings). */
     public static function approvalLimit(int $companyId): string
@@ -247,6 +247,9 @@ final class Purchasing
             $v = $stmt->fetch();
             if (!$v) {
                 throw new PosError("Baris $n: barang tidak ditemukan.");
+            }
+            if ($v['sell_mode'] === 'service') {
+                throw new PosError("Baris $n ({$v['sku']}): jasa tidak dapat dibeli lewat PO.");
             }
             $qty = Num::parse((string) ($l['qty'] ?? ''), $v['sell_mode'] === 'length' ? 3 : 0);
             $cost = Num::parse(str_replace('.', '', (string) ($l['unit_cost'] ?? '')), 2);
@@ -467,6 +470,9 @@ final class Purchasing
                 $v = $stmt->fetch();
                 if (!$v) {
                     throw new PosError("Baris $n: barang tidak ditemukan.");
+                }
+                if ($v['sell_mode'] === 'service') {
+                    throw new PosError("Baris $n ({$v['sku']}): jasa tidak dapat diterima sebagai stok.");
                 }
                 $poLine = null;
                 if ($po) {
@@ -787,6 +793,18 @@ final class Purchasing
                 $value = Num::round(bcmul($qty, $cost, 4), 2);
                 $lines[] = ['variant_id' => (int) $v['id'], 'roll' => null, 'qty' => $qty, 'cost' => $cost, 'total' => $value];
                 $total = bcadd($total, $value, 2);
+            }
+            // Barang titipan hanya dikembalikan dengan penyelesaian "konsinyasi", dan hanya ke supplier penitipnya.
+            foreach ($lines as $ln) {
+                $c = $pdo->prepare('SELECT p.consignment_supplier_id FROM product_variants v JOIN products p ON p.id = v.product_id WHERE v.id = ?');
+                $c->execute([$ln['variant_id']]);
+                $owner = $c->fetchColumn();
+                if ($settlement === 'consignment' && (int) $owner !== (int) $supplier['id']) {
+                    throw new PosError('Penyelesaian "barang titipan" hanya untuk produk titipan dari ' . $supplier['name'] . '.');
+                }
+                if ($settlement !== 'consignment' && $owner) {
+                    throw new PosError('Barang titipan dikembalikan dengan penyelesaian "Barang titipan dikembalikan".');
+                }
             }
             if ($settlement === 'payable') {
                 $stmt = $pdo->prepare("SELECT COALESCE(SUM(amount - paid_amount), 0) FROM payables WHERE company_id = ? AND supplier_id = ? AND status = 'open'");

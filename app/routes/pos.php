@@ -230,7 +230,7 @@ if ($path === '/app/sales/pos/qris' || preg_match('#^/app/sales/pos/qris/(\d+)(/
 }
 
 if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\d+)$#', $path, $vm) || $path === '/app/sales/pos/checkout'
-    || $path === '/app/sales/pos/customers' || $path === '/app/sales/pos/voucher' || $path === '/app/sales/pos/promotions') {
+    || $path === '/app/sales/pos/customers' || $path === '/app/sales/pos/voucher' || $path === '/app/sales/pos/promotions' || preg_match('#^/app/sales/pos/exchange/\d+$#', $path)) {
     $user = Auth::user();
     if ($user === null) {
         json_response(['error' => 'Sesi berakhir. Silakan login kembali.'], 401);
@@ -254,7 +254,7 @@ if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\
         $variant = Pos::variantDetail($companyId, $branchId, (int) $vm[1], $exceptOrder);
         if ($variant) {
             $variant['tiers'] = array_map(fn ($t) => ['min' => (int) bcmul($t['min'], '1000', 0), 'price' => (int) $t['price'], 'source' => $t['source']],
-                Pricing::tiers($companyId, $branchId, $groupId, (int) $variant['id']));
+                Pricing::tiers($companyId, $branchId, $groupId, (int) $variant['id'], (int) ($_GET['customer'] ?? 0) ?: null));
         }
         $variant ? json_response(['variant' => $variant]) : json_response(['error' => 'Barang tidak ditemukan.'], 404);
     }
@@ -270,12 +270,20 @@ if ($path === '/app/sales/pos/search' || preg_match('#^/app/sales/pos/variant/(\
             json_response(['error' => $ex->getMessage()], 422);
         }
     }
+    if (preg_match('#^/app/sales/pos/exchange/(\d+)$#', $path, $exm)) {
+        $stmt = db()->prepare("SELECT r.id, r.return_no, r.refund_amount, s.customer_id, s.customer_name FROM sales_returns r JOIN sales s ON s.id = r.sale_id
+            WHERE r.id = ? AND r.company_id = ? AND r.branch_id = ? AND r.refund_method = 'exchange' AND r.exchange_sale_id IS NULL AND r.exchange_closed_at IS NULL");
+        $stmt->execute([(int) $exm[1], $companyId, $branchId]);
+        $ex = $stmt->fetch();
+        $ex ? json_response(['id' => (int) $ex['id'], 'return_no' => $ex['return_no'], 'amount' => (int) $ex['refund_amount'], 'customer_id' => $ex['customer_id'] ? (int) $ex['customer_id'] : null])
+            : json_response(['error' => 'Kredit tukar tidak ditemukan atau sudah dipakai.'], 404);
+    }
     if ($path === '/app/sales/pos/promotions') {
         // Pratinjau promo otomatis untuk keranjang: [{v: variant_id, q: jumlah dalam meter/pcs}].
         $groupId = (int) ($_GET['group'] ?? 0);
         $groupId = $groupId > 0 && Customers::findGroup($companyId, $groupId) ? $groupId : null;
         $in = json_decode((string) ($_GET['lines'] ?? '[]'), true);
-        json_response(Pos::promoPreview($companyId, $branchId, $groupId, is_array($in) ? array_slice($in, 0, 100) : []));
+        json_response(Pos::promoPreview($companyId, $branchId, $groupId, is_array($in) ? array_slice($in, 0, 100) : [], (int) ($_GET['customer'] ?? 0) ?: null));
     }
     if ($method !== 'POST') {
         json_response(['error' => 'Metode tidak didukung.'], 405);
@@ -380,6 +388,14 @@ if ($path === '/app/sales/history' || preg_match('#^/app/sales/history/(\d+)$#',
     $companyId = (int) $user['company_id'];
     $scope = $saleScope($user);
 
+    if (isset($hm[1]) && isset($_GET['arsip'])) {
+        $sale = Archive::sale($companyId, (int) $hm[1], $scope);
+        if (!$sale) {
+            $appPage('not-found', 'Halaman Tidak Ditemukan', compact('user', 'module'), 404);
+        }
+        $module['crumb'] = $sale['sale_no'];
+        $appPage('archived-sale', $sale['sale_no'], compact('user', 'module', 'sale'));
+    }
     if (isset($hm[1])) {
         $sale = Pos::findSale($companyId, (int) $hm[1], $scope);
         if (!$sale) {
@@ -478,7 +494,10 @@ if ($path === '/app/sales/history' || preg_match('#^/app/sales/history/(\d+)$#',
     $done = array_filter($sales, fn ($s) => $s['status'] === 'completed');
     $totals = ['count' => count($done), 'void' => count($sales) - count($done),
         'amount' => array_reduce($done, fn ($c, $s) => bcadd($c, $s['total'], 2), '0')];
-    $appPage('sales-history', $module['label'], compact('user', 'module', 'sales', 'filter', 'totals'));
+    // Transaksi lama yang sudah diarsip: dicari hanya bila ada kata kunci.
+    $archived = $filter['q'] !== '' && Archive::boundary($companyId) !== '' ? Archive::find($companyId, $filter['q'], $scope) : [];
+    $archiveBefore = Archive::boundary($companyId);
+    $appPage('sales-history', $module['label'], compact('user', 'module', 'sales', 'filter', 'totals', 'archived', 'archiveBefore'));
 }
 
 // ---------------------------------------------------------------- Struk (cetak 58/80 mm, ESC/POS)
@@ -532,6 +551,10 @@ if ($path === '/app/sales/returns' || preg_match('#^/app/sales/returns/(new|\d+)
                 $qtys = is_array($_POST['qty'] ?? null) ? array_map(fn ($v) => is_string($v) ? trim($v) : '', $_POST['qty']) : [];
                 $r = Sales::createReturn($user, $branch, $shift, (int) $sale['id'], $qtys, input('reason'), input('condition'), input('refund_method'));
                 Audit::log('sales.return', $companyId, (int) $user['id'], 'sales_return', (string) $r['return_id'], ['return_no' => $r['return_no'], 'sale_no' => $sale['sale_no']]);
+                if (input('refund_method') === Pos::EXCHANGE) {
+                    flash('success', "Retur {$r['return_no']} tersimpan. Kredit tukar Rp " . Num::format($r['refund']) . ' siap dipakai untuk barang pengganti.');
+                    redirect('/app/sales/pos?exchange=' . $r['return_id']);
+                }
                 flash('success', "Retur {$r['return_no']} tersimpan. Kembalikan dana Rp " . Num::format($r['refund']) . ' ke pelanggan.');
                 redirect('/app/sales/returns/' . $r['return_id']);
             } catch (PosError $ex) {
@@ -562,6 +585,20 @@ if ($path === '/app/sales/returns' || preg_match('#^/app/sales/returns/(new|\d+)
         if (!empty($tm[2])) {
             render('app/return-receipt', ['title' => 'Retur ' . $ret['return_no']], compact('ret'), 200, 'app/receipt-layout');
             exit;
+        }
+        if ($method === 'POST' && input('action') === 'exchange_cash') {
+            try {
+                $shift = $user['branch'] ? Pos::openShift($user, (int) $user['branch']['id']) : null;
+                if (!$shift || !Auth::can('sales.returns.manage')) {
+                    throw new PosError('Buka shift kasir di cabang retur ini untuk mencairkan kredit tukar.');
+                }
+                Sales::cashOutExchange($user, $shift, (int) $ret['id']);
+                Audit::log('sales.exchange_cashed', $companyId, (int) $user['id'], 'sales_return', (string) $ret['id'], ['return_no' => $ret['return_no'], 'amount' => $ret['refund_amount']]);
+                flash('success', 'Kredit tukar dicairkan. Serahkan Rp ' . Num::format((string) $ret['refund_amount']) . ' tunai ke pelanggan.');
+            } catch (PosError $ex) {
+                flash('error', $ex->getMessage());
+            }
+            redirect('/app/sales/returns/' . $ret['id']);
         }
         $module = $module + ['crumb' => $ret['return_no']];
         $appPage('return-detail', $ret['return_no'], compact('user', 'module', 'ret'));

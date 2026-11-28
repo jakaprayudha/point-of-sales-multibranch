@@ -190,7 +190,7 @@
     });
 
     // Tutup menu dropdown (pengguna, pilih cabang) saat klik di luar atau tekan Escape.
-    var dropdowns = document.querySelectorAll('details.usermenu, details.branch-switch');
+    var dropdowns = document.querySelectorAll('details.usermenu, details.branch-switch, details.helpmenu');
     document.addEventListener('click', function (ev) {
         dropdowns.forEach(function (d) { if (d.open && !d.contains(ev.target)) d.open = false; });
     });
@@ -275,4 +275,65 @@
         box.addEventListener('input', sum);
         sum();
     });
+
+    // Tur terpandu: langkah dari <script type="application/json" id="tour-data">; elemen yang tidak tampil dilewati.
+    var tourData = document.getElementById('tour-data');
+    if (tourData) {
+        var tour = JSON.parse(tourData.textContent);
+        var box = null, idx = 0, current = null;
+        var visible = function (el) { return el && el.offsetParent !== null && !el.closest('[hidden]'); };
+        var steps = function () { return tour.steps.filter(function (s) { return visible(document.querySelector(s[0])); }); };
+        var end = function () {
+            if (current) current.classList.remove('tour-target');
+            if (box) box.remove();
+            box = null; current = null;
+            try { localStorage.setItem('tour:' + tour.key, '1'); } catch (e) {}
+            document.removeEventListener('keydown', onKey);
+        };
+        var onKey = function (e) { if (e.key === 'Escape') end(); };
+        var show = function (i) {
+            var list = steps();
+            if (!list.length || i >= list.length) { end(); return; }
+            idx = Math.max(0, i);
+            var s = list[idx];
+            if (current) current.classList.remove('tour-target');
+            current = document.querySelector(s[0]);
+            current.classList.add('tour-target');
+            current.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            if (!box) {
+                box = document.createElement('div');
+                box.className = 'tour-box';
+                box.setAttribute('role', 'dialog');
+                box.setAttribute('aria-live', 'polite');
+                document.body.appendChild(box);
+                document.addEventListener('keydown', onKey);
+            }
+            box.innerHTML = '';
+            var h = document.createElement('b'); h.textContent = s[1];
+            var p = document.createElement('p'); p.textContent = s[2];
+            var nav = document.createElement('div'); nav.className = 'tour-nav';
+            var count = document.createElement('small'); count.textContent = (idx + 1) + ' / ' + list.length;
+            var mk = function (label, cls, fn) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm ' + cls; b.textContent = label; b.addEventListener('click', fn); return b; };
+            nav.appendChild(count);
+            nav.appendChild(mk('Tutup', 'btn-ghost', end));
+            if (idx > 0) nav.appendChild(mk('Kembali', 'btn-ghost', function () { show(idx - 1); }));
+            nav.appendChild(mk(idx === list.length - 1 ? 'Selesai' : 'Lanjut', 'btn-primary', function () { show(idx + 1); }));
+            box.appendChild(h); box.appendChild(p); box.appendChild(nav);
+            var r = current.getBoundingClientRect();
+            var top = r.bottom + 10 + window.scrollY;
+            if (r.bottom + 180 > window.innerHeight) top = Math.max(window.scrollY + 10, r.top + window.scrollY - box.offsetHeight - 10);
+            box.style.top = top + 'px';
+            box.style.left = Math.max(10, Math.min(r.left + window.scrollX, window.innerWidth - box.offsetWidth - 10)) + 'px';
+            nav.lastChild.focus();
+        };
+        document.querySelectorAll('[data-tour-start]').forEach(function (b) {
+            // Elemen tur belum tampil (misalnya POS sebelum shift dibuka): tombol disembunyikan.
+            if (!steps().length) { b.hidden = true; return; }
+            b.addEventListener('click', function () {
+                var d = b.closest('details'); if (d) d.open = false;
+                show(0);
+            });
+        });
+        if (/[?&]tour=1\b/.test(location.search)) setTimeout(function () { show(0); }, 300);
+    }
 })();

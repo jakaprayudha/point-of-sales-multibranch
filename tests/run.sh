@@ -13,7 +13,7 @@ source ./lib.sh
 [ -f "$JOINNER_CONFIG" ] || { echo "Buat config/config.test.php terlebih dahulu (lihat README)."; exit 2; }
 
 OLD="pos sales products users stock3 purch4"
-NEW="phase5 phase6 phase7 phase8 phase9"
+NEW="phase5 phase6 phase7 phase8 phase9 phase10"
 SUITES="${*:-$OLD $NEW}"
 
 # Server uji.
@@ -29,7 +29,7 @@ trap '[ -n "$STARTED" ] && kill $STARTED 2>/dev/null' EXIT
 restore() { $MYSQL -e "DROP DATABASE IF EXISTS \`$TEST_DB\`; CREATE DATABASE \`$TEST_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
     $MYSQL "$TEST_DB" < "$1"; php "$ROOT/database/migrate.php" > /dev/null; rm -rf "$ROOT/storage/uploads-test" "$ROOT/storage/backups-test" "$ROOT/storage/logs-test" "$W"/jar-*; rm -f "$ROOT"/storage/cache/*.cache; }
 # Normalisasi bagian yang bergantung tanggal agar baseline tetap berlaku di bulan lain.
-norm() { sed -E -e "s#/$(date +%y%m)/#/YYMM/#g" -e "s#-$(date +%y%m)#-YYMM#g" -e "s#$(date +%Y-%m-%d)#TODAY#g"; }
+norm() { sed -E -e "s#/$(date +%y%m)/#/YYMM/#g" -e "s#-$(date +%y%m)#-YYMM#g" -e "s#$(date +%Y-%m-%d)#TODAY#g" -e "s#jatuh tempo [0-9]{4}-[0-9]{2}-[0-9]{2}#jatuh tempo DATE#g"; }
 
 bash ./setup.sh || { echo "Setup gagal."; exit 1; }
 failed=0

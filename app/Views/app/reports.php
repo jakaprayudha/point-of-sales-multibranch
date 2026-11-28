@@ -111,6 +111,9 @@ $chart = $spec['chart'];
     </figure>
     <?php endif; ?>
 
+    <?php $arcB = Archive::boundary((int) $f['company']); if ($arcB !== '' && !$isSnapshot && $f['from'] < $arcB): ?>
+    <p class="report-note"><?= icon('layers') ?><span>Transaksi sebelum <?= e(format_date($arcB)) ?> sudah diarsip dan tidak dihitung di laporan ini. Angka keuangannya tetap ada di Laporan Keuangan.</span></p>
+    <?php endif; ?>
     <?= report_table($spec) ?>
     <?php if ($spec['note']): ?><p class="report-note"><?= icon('alert') ?><span><?= e($spec['note']) ?></span></p><?php endif; ?>
 </section>

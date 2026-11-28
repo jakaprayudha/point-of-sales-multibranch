@@ -116,6 +116,7 @@ final class Sales
             }
             self::returnStock($sale, $saleId, null, 'sales_void', 'sale_void', (int) $user['id']);
             Loyalty::onVoid((int) $user['company_id'], $sale, (int) $user['id']);
+            StoreCredit::onVoid((int) $user['company_id'], $sale, (int) $user['id']);
             $pdo->prepare("UPDATE sales SET status = 'void', voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?")
                 ->execute([now(), $user['id'], mb_substr($reason, 0, 255), $saleId]);
             $pdo->commit();
@@ -144,6 +145,10 @@ final class Sales
                 continue;
             }
             $qty = $only[$lineId] ?? $line['base_qty'];
+            if ($line['sell_mode'] === 'service') {
+                $result[$lineId] = [];
+                continue;
+            }
             if ($line['sell_mode'] !== 'length') {
                 Pos::restoreUnit((int) $sale['company_id'], (int) $sale['branch_id'], (int) $line['variant_id'], $qty, $type, $refType, $refId, $userId);
                 $result[$lineId] = [];
@@ -219,7 +224,7 @@ final class Sales
         if (!isset(self::CONDITIONS[$condition])) {
             throw new PosError('Pilih kondisi barang.');
         }
-        if (!isset(Pos::PAYMENT_METHODS[$method]) && $method !== Pos::CREDIT) {
+        if (!isset(Pos::PAYMENT_METHODS[$method]) && !in_array($method, [Pos::CREDIT, Pos::EXCHANGE, StoreCredit::METHOD], true)) {
             throw new PosError('Pilih metode pengembalian dana.');
         }
         $pdo = db();
@@ -329,6 +334,9 @@ final class Sales
                         $left = bcsub($left, $take, 3);
                     }
                 }
+            }
+            if ($method === StoreCredit::METHOD && bccomp($refund, '0', 2) > 0) {
+                StoreCredit::onReturn((int) $user['company_id'], $sale, $returnId, $returnNo, $refund, (int) $user['id']);
             }
             $points = Loyalty::onReturn((int) $user['company_id'], $sale, $returnId, $valueReturned, $pointsBack, (int) $user['id']);
             $pdo->commit();
@@ -441,7 +449,7 @@ final class Sales
                     throw new PosError("Baris $n: jumlah tidak valid.");
                 }
                 // Harga dari pricing engine (kelompok pelanggan, price list, minimum qty), dikunci di pesanan.
-                $v['price'] = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $v['id']), $base)['price'];
+                $v['price'] = Pricing::priceFor(Pricing::tiers($companyId, $branchId, $groupId, (int) $v['id'], isset($cust) && $cust ? (int) $cust['id'] : null), $base)['price'];
                 $total = Num::round(bcmul($v['price'], $base, 6), 0);
                 $subtotal = bcadd($subtotal, $total, 2);
                 $prepared[] = compact('v', 'uom', 'qty', 'base', 'total');
@@ -489,7 +497,7 @@ final class Sales
                     if (!Num::isZero($need)) {
                         throw new PosError('Baris ' . ($i + 1) . ": stok $desc tidak cukup, kurang " . Num::length($need) . ' m.');
                     }
-                } else {
+                } elseif ($v['sell_mode'] === 'unit') {
                     $stmt = $pdo->prepare('SELECT qty FROM inventory_balances WHERE branch_id = ? AND variant_id = ? FOR UPDATE');
                     $stmt->execute([$branchId, $v['id']]);
                     $free = bcsub((string) ($stmt->fetchColumn() ?: '0'), Pos::reservedUnit($branchId, (int) $v['id']), 3);
@@ -568,4 +576,28 @@ final class Sales
         $order['payments'] = $stmt->fetchAll();
         return $order;
     }
+
+    /** Batal tukar barang: kredit tukar yang belum dipakai dikembalikan tunai dari shift berjalan. */
+    public static function cashOutExchange(array $user, array $shift, int $returnId): array
+    {
+        $pdo = db();
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare("SELECT * FROM sales_returns WHERE id = ? AND company_id = ? AND branch_id = ? AND refund_method = 'exchange' AND exchange_sale_id IS NULL AND exchange_closed_at IS NULL FOR UPDATE");
+            $stmt->execute([$returnId, $user['company_id'], $shift['branch_id']]);
+            $r = $stmt->fetch() ?: throw new PosError('Kredit tukar tidak ditemukan atau sudah dipakai.');
+            $summary = Pos::shiftSummary($shift);
+            if (bccomp((string) $r['refund_amount'], $summary['expected_cash'], 2) > 0) {
+                throw new PosError('Kas di laci tidak cukup (Rp ' . Num::format($summary['expected_cash']) . ').');
+            }
+            // Pencairan tercatat sebagai refund tunai pada shift saat ini.
+            $pdo->prepare("UPDATE sales_returns SET refund_method = 'cash', shift_id = ?, exchange_closed_at = ? WHERE id = ?")->execute([$shift['id'], now(), $returnId]);
+            $pdo->commit();
+            return $r;
+        } catch (Throwable $ex) {
+            $pdo->rollBack();
+            throw $ex;
+        }
+    }
 }
+

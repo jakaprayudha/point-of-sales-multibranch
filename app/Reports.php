@@ -796,8 +796,9 @@ final class Reports
             WHERE company_id = ? AND type = 'sales_issue' AND created_at >= ? AND created_at < ? AND branch_id IN ($in) GROUP BY variant_id");
         $stmt->execute(array_merge([$f['company']], self::bounds($f), $ids));
         $sold = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
-        $stmt = db()->prepare("SELECT variant_id, MAX(created_at) FROM inventory_movements WHERE company_id = ? AND type = 'sales_issue' AND branch_id IN ($in) GROUP BY variant_id");
-        $stmt->execute(array_merge([$f['company']], $ids));
+        $stmt = db()->prepare("SELECT variant_id, MAX(t) FROM (SELECT branch_id, variant_id, MAX(created_at) AS t FROM inventory_movements
+            WHERE type = 'sales_issue' AND branch_id IN ($in) GROUP BY branch_id, variant_id) x GROUP BY variant_id");
+        $stmt->execute($ids);
         $last = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
         $now = clock();
         $rows = [];

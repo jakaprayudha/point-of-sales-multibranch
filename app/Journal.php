@@ -21,7 +21,7 @@ final class Journal
 {
     public const SOURCES = [
         'sale' => 'Penjualan', 'return' => 'Retur penjualan', 'deposit' => 'Uang muka pesanan', 'receipt' => 'Penerimaan piutang',
-        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'expense' => 'Biaya operasional', 'deposit' => 'Setoran bank', 'consignment' => 'Tagihan konsinyasi', 'cash_diff' => 'Selisih kas',
+        'grn' => 'Pembelian (GRN)', 'purchase_return' => 'Retur pembelian', 'payment' => 'Pembayaran hutang', 'adjustment' => 'Penyesuaian persediaan', 'expense' => 'Biaya operasional', 'deposit' => 'Setoran bank', 'consignment' => 'Tagihan konsinyasi', 'topup' => 'Isi ulang saldo pelanggan', 'pph' => 'Setoran PPh Final', 'cash_diff' => 'Selisih kas', 'archive' => 'Ringkasan arsip',
     ];
 
     private static function methodAccount(string $method): string
@@ -31,6 +31,8 @@ final class Journal
             'tempo' => 'acct_receivable',
             'dp' => 'acct_customer_deposit',
             Loyalty::METHOD => 'acct_loyalty',
+            Pos::EXCHANGE => 'acct_exchange',
+            StoreCredit::METHOD => 'acct_store_credit',
             default => 'acct_bank',
         };
     }
@@ -68,8 +70,10 @@ final class Journal
             array_merge([$companyId], $b, $ids));
         $pay = [];
         if ($sales) {
-            [$sin, $sids] = Reports::in(array_column($sales, 'id'));
-            foreach ($q("SELECT sale_id, method, SUM(amount) AS amount FROM payments WHERE sale_id IN ($sin) GROUP BY sale_id, method", $sids) as $p) {
+            // Join dengan rentang yang sama (bukan IN daftar ID): daftar ID bisa melewati batas 65.535 placeholder.
+            foreach ($q("SELECT pm.sale_id, pm.method, SUM(pm.amount) AS amount FROM sales s JOIN payments pm ON pm.sale_id = s.id
+                WHERE s.company_id = ? AND s.status = 'completed' AND s.created_at >= ? AND s.created_at < ? AND s.branch_id IN ($in) GROUP BY pm.sale_id, pm.method",
+                array_merge([$companyId], $b, $ids)) as $p) {
                 $pay[(int) $p['sale_id']][$p['method']] = (float) $p['amount'];
             }
         }
@@ -141,7 +145,7 @@ final class Journal
         // ---- Retur pembelian: Dr Hutang usaha (potong hutang) atau Kas/Bank (uang kembali), Cr Persediaan
         foreach ($q("SELECT pr.return_no, pr.total, pr.settlement, pr.refund_method, pr.created_at, b.code AS branch, s.name AS supplier FROM purchase_returns pr
             JOIN branches b ON b.id = pr.branch_id JOIN suppliers s ON s.id = pr.supplier_id
-            WHERE pr.company_id = ? AND pr.created_at >= ? AND pr.created_at < ? AND pr.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $r) {
+            WHERE pr.company_id = ? AND pr.created_at >= ? AND pr.created_at < ? AND pr.branch_id IN ($in) AND pr.settlement <> 'consignment'", array_merge([$companyId], $b, $ids)) as $r) {
             $acct = $r['settlement'] === 'payable' ? 'acct_payable' : self::methodAccount((string) $r['refund_method']);
             $add($r['created_at'], 'purchase_return', $r['return_no'], $r['branch'], 'Retur ke ' . $r['supplier'],
                 [[$acct, (float) $r['total'], 0.0], ['acct_inventory', 0.0, (float) $r['total']]]);
@@ -189,6 +193,18 @@ final class Journal
             $add($cs['created_at'], 'consignment', $cs['settlement_no'], 'HO', 'Tagihan konsinyasi', [['acct_consignment', (float) $cs['amount'], 0.0], ['acct_payable', 0.0, (float) $cs['amount']]]);
         }
 
+        // ---- Isi ulang saldo pelanggan: Dr Kas/Bank, Cr Saldo pelanggan (kewajiban)
+        foreach ($q("SELECT l.doc_no, l.created_at, l.amount, l.method, b.code AS branch FROM customer_credit_ledger l JOIN branches b ON b.id = l.branch_id
+            WHERE l.company_id = ? AND l.kind = 'topup' AND l.created_at >= ? AND l.created_at < ? AND l.branch_id IN ($in)", array_merge([$companyId], $b, $ids)) as $t) {
+            $add($t['created_at'], 'topup', (string) $t['doc_no'], $t['branch'], 'Isi ulang saldo pelanggan', [[self::methodAccount((string) $t['method']), (float) $t['amount'], 0.0], ['acct_store_credit', 0.0, (float) $t['amount']]]);
+        }
+
+        // ---- Setoran PPh Final: Dr Beban PPh final, Cr Bank (perusahaan, lokasi "HO")
+        foreach ($q("SELECT period, amount, paid_on, ntpn FROM pph_payments WHERE company_id = ? AND paid_on BETWEEN ? AND ?", [$companyId, $from, $to]) as $pp) {
+            $add($pp['paid_on'] . ' 12:00:00', 'pph', 'PPH-' . $pp['period'], 'HO', 'PPh Final masa ' . $pp['period'] . ($pp['ntpn'] ? ' NTPN ' . $pp['ntpn'] : ''),
+                [['acct_pph_final', (float) $pp['amount'], 0.0], ['acct_bank', 0.0, (float) $pp['amount']]]);
+        }
+
         // ---- Setoran kas ke bank: Dr Bank, Cr Kas
         foreach ($q("SELECT d.deposit_no, d.deposit_date, d.amount, d.bank_account, b.code AS branch FROM cash_deposits d JOIN branches b ON b.id = d.branch_id
             WHERE d.company_id = ? AND d.status <> 'void' AND d.deposit_date BETWEEN ? AND ? AND d.branch_id IN ($in)", array_merge([$companyId, $from, $to], $ids)) as $d) {
@@ -202,6 +218,11 @@ final class Journal
             $d = (float) $sh['difference'];
             $add($sh['closed_at'], 'cash_diff', 'SHIFT-' . $sh['id'], $sh['branch'], 'Selisih kas shift ' . $sh['name'],
                 $d < 0 ? [['acct_cash_difference', -$d, 0.0], ['acct_cash', 0.0, -$d]] : [['acct_cash', $d, 0.0], ['acct_cash_difference', 0.0, $d]]);
+        }
+        // ---- Bulan yang transaksinya sudah diarsip: jurnal ringkasan per lokasi.
+        if (Archive::boundary($companyId) !== '' && $from < Archive::boundary($companyId)) {
+            $codes = $q("SELECT code FROM branches WHERE company_id = ? AND id IN ($in)", array_merge([$companyId], $ids));
+            array_push($out, ...Archive::journalEntries($companyId, array_column($codes, 'code'), $from, $to));
         }
         usort($out, fn ($a, $b) => [$a['date'], $a['source'], $a['ref']] <=> [$b['date'], $b['source'], $b['ref']]);
         return $out;

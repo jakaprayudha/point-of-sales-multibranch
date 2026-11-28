@@ -13,7 +13,7 @@ declare(strict_types=1);
  */
 final class Messaging
 {
-    public const KINDS = ['receipt' => 'Struk setelah transaksi', 'order_ready' => 'Pesanan siap diambil', 'birthday' => 'Voucher ulang tahun', 'reminder' => 'Pengingat tagihan'];
+    public const KINDS = ['receipt' => 'Struk setelah transaksi', 'order_ready' => 'Pesanan siap diambil', 'birthday' => 'Voucher ulang tahun', 'reminder' => 'Pengingat tagihan', 'approval' => 'Tautan persetujuan (ke penyetuju)'];
     public const PROVIDERS = ['fonnte' => 'Fonnte', 'wablas' => 'Wablas', 'webhook' => 'Webhook (penyedia lain)', 'fake' => 'Mode uji (tidak terkirim)'];
 
     private static bool $flushScheduled = false;

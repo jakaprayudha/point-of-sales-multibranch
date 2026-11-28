@@ -71,6 +71,9 @@ final class Transfer
             if (!$v) {
                 throw new PosError("Baris $n: barang tidak ditemukan.");
             }
+            if ($v['sell_mode'] === 'service') {
+                throw new PosError("Baris $n: jasa tidak punya stok, tidak dapat dipesan/dipindah.");
+            }
             $qty = Num::parse((string) ($l['qty'] ?? ''), $v['sell_mode'] === 'length' ? 3 : 0);
             if ($qty === null || Num::isZero($qty)) {
                 throw new PosError("Baris $n: jumlah tidak valid" . ($v['sell_mode'] === 'unit' ? ' (bilangan bulat pcs).' : ' (meter).'));

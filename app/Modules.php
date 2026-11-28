@@ -17,6 +17,7 @@ final class Modules
         6 => 'Enterprise Expansion',
         7 => 'Store Operations & Growth',
         8 => 'Finance & Customer Care',
+        9 => 'Controls & Growth II',
     ];
 
     /**
@@ -117,6 +118,7 @@ final class Modules
             'finance' => ['Finance', [
                 'cash' => ['Cash Management', 'cash', 2, 'Shift kasir dan kas.', ['Buka dan tutup shift', 'Kas masuk dan keluar', 'Rekonsiliasi dan selisih kas'], true],
                 'expenses' => ['Expenses', 'cash', 7, 'Biaya operasional per lokasi.', ['Listrik, sewa, gaji harian, ongkir, perlengkapan', 'Kas keluar dari laci kasir mengurangi kas shift', 'Total per kategori dan masuk jurnal'], true],
+                'pph' => ['PPh Final UMKM', 'files', 9, 'PPh Final 0,5% untuk pengusaha non-PKP.', ['Omzet bruto bulanan dan kumulatif', 'Bebas Rp 500 juta untuk orang pribadi', 'Pengingat setor tanggal 15', 'Catat NTPN'], true],
                 'tax' => ['Tax Invoices', 'files', 8, 'PPN dan faktur pajak keluaran.', ['Ringkasan PPN per periode', 'Faktur untuk pembeli ber-NPWP', 'Ekspor XML impor Coretax', 'PPN keluaran terpisah di jurnal'], true],
                 'deposits' => ['Bank Deposits', 'swap', 8, 'Setoran kas cabang ke bank.', ['Kas belum disetor per cabang', 'Setoran dicatat cabang, diverifikasi kantor pusat', 'Masuk jurnal kas → bank'], true],
                 'closing' => ['Daily Closing', 'check', 7, 'Laporan tutup harian per cabang.', ['Penjualan, metode bayar, retur, void, biaya', 'Kas laci semua shift: seharusnya vs dihitung', 'Kirim ke kantor pusat; HO melihat cabang yang belum tutup'], true],
@@ -128,6 +130,7 @@ final class Modules
                 'sales' => ['Sales Reports', 'chart', 5, 'Laporan penjualan.', ['Detail dan ringkasan penjualan', 'Per cabang, kasir, produk, kategori, dan metode bayar', 'Retur, shift kasir, dan pelanggan', 'Ekspor XLSX, CSV, dan PDF'], true],
                 'inventory' => ['Inventory Reports', 'layers', 5, 'Laporan persediaan.', ['Stock on hand dan valuasi', 'Stok per roll dan batch, umur stok', 'Slow moving, dead stock, dan selisih opname', 'Transfer, pembelian, dan kinerja supplier'], true],
                 'margin' => ['Margin Reports', 'percent', 5, 'Laporan margin.', ['Gross margin per kategori, produk, cabang, dan hari', 'Cakupan HPP per baris penjualan'], true],
+                'risk' => ['Cashier Risk', 'shield', 9, 'Pola transaksi kasir yang tidak wajar.', ['Void, diskon manual, refund tunai, kas kurang', 'Dibanding rekan satu cabang', 'Peringatan mingguan ke kantor pusat'], true],
                 'financials' => ['Financial Statements', 'chart', 8, 'Laba rugi dan neraca sederhana.', ['Laba rugi per bulan, per cabang', 'Neraca per tanggal', 'Dari jurnal otomatis'], true],
                 'staff' => ['Staff Performance', 'users', 7, 'Target dan komisi per kasir/sales.', ['Penjualan bersih per staf per bulan', 'Target bulanan dan proyeksi', 'Komisi dasar dan bonus target', 'Kasir dan sales melihat kinerjanya sendiri'], true],
                 'branches' => ['Branch Performance', 'branches', 5, 'Perbandingan kinerja cabang.', ['Penjualan, margin, dan target per cabang', 'Pertumbuhan dibanding periode sebelumnya', 'Ringkasan per wilayah'], true],
@@ -139,6 +142,7 @@ final class Modules
                 'approvals' => ['Approval Settings', 'shield', 5, 'Aturan dan kotak persetujuan.', ['Limit PO, void, diskon, dan koreksi stok', 'Persetujuan dua tingkat: lokasi → kantor pusat', 'Semua dokumen yang menunggu persetujuan'], true],
                 'audit' => ['Audit Trail', 'files', 5, 'Jejak aktivitas pengguna di perusahaan.', ['Filter pengguna, kategori, lokasi, dan periode', 'Detail perubahan setiap aksi', 'Ekspor CSV'], true],
                 'import' => ['Data Import', 'files', 7, 'Impor data awal dari Excel atau CSV.', ['Produk & varian, harga, stok awal roll/pcs', 'Pelanggan dan supplier', 'Pratinjau kesalahan per baris sebelum disimpan', 'Template siap isi'], true],
+                'archive' => ['Data Archive', 'layers', 9, 'Arsip transaksi lama agar sistem tetap cepat.', ['Pindahkan penjualan lebih dari 24 bulan ke arsip', 'Laporan keuangan tetap utuh (jurnal ringkasan)', 'Cari struk lama di arsip'], true],
                 'integrations' => ['Integrations & API', 'swap', 6, 'Kanal e-commerce dan marketplace.', ['Kunci API untuk toko online', 'API stok, harga, dan pesanan', 'Impor pesanan marketplace dari CSV'], true],
                 'settings' => ['System Settings', 'grid', 1, 'Pengaturan sistem.', ['Profil perusahaan untuk struk', 'Awalan nomor dokumen', 'Presisi panjang dan satuan default', 'Batas hari retur'], true],
             ]],

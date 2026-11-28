@@ -8,6 +8,11 @@ start_session();
 header('Cache-Control: no-store');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: same-origin');
+// Bahasa halaman login/lupa password untuk tamu (?lang=en), disimpan di cookie.
+if (isset($_GET['lang'], Lang::LANGS[(string) $_GET['lang']]) && !Auth::check()) {
+    setcookie('lang', (string) $_GET['lang'], ['expires' => time() + 365 * 86400, 'path' => '/', 'samesite' => 'Lax', 'secure' => is_https(), 'httponly' => true]);
+    $_COOKIE['lang'] = (string) $_GET['lang'];
+}
 
 $authPage = function (string $view, string $title, array $data = [], int $status = 200): never {
     render("auth/$view", ['title' => "$title — Joinner POS", 'path' => '', 'noindex' => true], $data, $status, 'auth/layout');
@@ -122,6 +127,10 @@ switch ($path) {
                 $error = 'Akun kantor pusat hanya dapat login dari jaringan yang diizinkan perusahaan.';
             } elseif ($user) {
                 RateLimit::clear('login', $key);
+                // Bahasa yang dipilih di halaman login menjadi bahasa akun.
+                if (isset($_COOKIE['lang'], Lang::LANGS[(string) $_COOKIE['lang']])) {
+                    db()->prepare('UPDATE users SET locale = ? WHERE id = ?')->execute([(string) $_COOKIE['lang'], (int) $user['id']]);
+                }
                 // Login 2 langkah: password benar, lanjut minta kode authenticator.
                 if (Totp::enabled((int) $user['id'])) {
                     session_regenerate_id(true);

@@ -49,6 +49,16 @@ try {
         $dg += Digest::send((int) $cid);
     }
     $notes[] = "ringkasan pemilik $dg";
+    $rk = 0;
+    foreach (db()->query('SELECT id FROM companies WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+        $rk += Risk::alert((int) $cid);
+    }
+    $notes[] = "peringatan risiko kasir $rk";
+    $pp = 0;
+    foreach (db()->query('SELECT id FROM companies WHERE is_active = 1')->fetchAll(PDO::FETCH_COLUMN) as $cid) {
+        $pp += PphFinal::remind((int) $cid);
+    }
+    $notes[] = "pengingat PPh final $pp";
     $notes[] = 'WhatsApp terkirim ' . Messaging::flush(500);
     if (class_exists('Snapshots')) {
         $s = Snapshots::rebuild();
@@ -72,6 +82,9 @@ if (!isset($opt['no-backup']) && config('backup.enabled', true)) {
         $b = System::backup((int) config('backup.keep', 14));
         System::record('backup', 'ok', basename($b['file']) . ' · ' . number_format($b['bytes'] / 1048576, 1) . " MB · {$b['tables']} tabel · {$b['rows']} baris", $start);
         $say('Backup: ' . basename($b['file']));
+        if ($rc = System::weeklyRestoreCheck()) {
+            $say('Uji pulih: ' . ($rc['ok'] ? 'cocok' : 'TIDAK COCOK'));
+        }
         if (Offsite::configured()) {
             $o = System::offsite($b['file']);
             $say('Offsite: ' . $o['key']);

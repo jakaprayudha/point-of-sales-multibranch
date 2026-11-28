@@ -59,6 +59,7 @@ final class Notifications
                 $po = self::one("SELECT po_no, total, status FROM purchase_orders WHERE id = ?", [$id]);
                 if ($po && $po['status'] === 'pending_approval') {
                     self::notify($companyId, self::hoApprovers($companyId, $actor), 'approval', "PO {$po['po_no']} menunggu persetujuan", 'Nilai ' . rp($po['total']), "/app/purchasing/orders/$id", "po:$id");
+                    QuickApprove::send($companyId, self::hoApprovers($companyId, $actor), 'po', $id, "PO {$po['po_no']} menunggu persetujuan (" . rp($po['total']) . ')');
                 }
                 break;
             case 'purchasing.po_approve':
@@ -67,6 +68,7 @@ final class Notifications
                     // Persetujuan pertama dari dua: minta penyetuju kedua.
                     self::notify($companyId, array_diff(self::hoApprovers($companyId, $actor), [(int) $po['first_approved_by']]), 'approval',
                         "PO {$po['po_no']} perlu persetujuan kedua", 'Persetujuan pertama sudah diberikan.', "/app/purchasing/orders/$id", "po2:$id");
+                    QuickApprove::send($companyId, array_values(array_diff(self::hoApprovers($companyId, $actor), [(int) $po['first_approved_by']])), 'po', $id, "PO {$po['po_no']} perlu persetujuan kedua");
                 } elseif ($po) {
                     self::notify($companyId, [(int) $po['created_by']], 'decision', "PO {$po['po_no']} disetujui", 'Lanjutkan pemesanan ke supplier.', "/app/purchasing/orders/$id", "po-ok:$id");
                 }
@@ -75,6 +77,7 @@ final class Notifications
                 $pr = self::one('SELECT pr_no FROM purchase_requests WHERE id = ?', [$id]);
                 if ($pr) {
                     self::notify($companyId, self::hoApprovers($companyId, $actor), 'approval', "PR {$pr['pr_no']} menunggu persetujuan", '', "/app/purchasing/requests/$id", "pr:$id");
+                    QuickApprove::send($companyId, self::hoApprovers($companyId, $actor), 'pr', $id, "PR {$pr['pr_no']} menunggu persetujuan");
                 }
                 break;
             case 'purchasing.pr_approved':
@@ -101,6 +104,7 @@ final class Notifications
                 $s = self::one('SELECT sale_no, total FROM sales WHERE id = ?', [$id]);
                 if ($s) {
                     self::notify($companyId, self::hoApprovers($companyId, $actor), 'approval', "Void {$s['sale_no']} menunggu persetujuan", 'Nilai ' . rp($s['total']) . '. Shift kasir harus masih berjalan.', "/app/sales/history/$id", "void:$id");
+                    QuickApprove::send($companyId, self::hoApprovers($companyId, $actor), 'void', $id, "Void {$s['sale_no']} menunggu persetujuan (" . rp($s['total']) . ')');
                 }
                 break;
             case 'transfers.created':

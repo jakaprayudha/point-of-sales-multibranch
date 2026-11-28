@@ -1,4 +1,4 @@
-<?php /** @var array $user @var array $sessions @var bool $canIp @var string $allow @var string $myIp */ ?>
+<?php /** @var array $user @var array $sessions @var bool $canIp @var string $allow @var string $myIp @var string $waPhone */ ?>
 <div class="page-title">
     <span class="ico-tile lg"><?= icon('shield') ?></span>
     <div>
@@ -17,6 +17,14 @@
                 <?php if (!$s['current']): ?><form method="post" action="/app/account/sessions"><?= csrf_field() ?><input type="hidden" name="action" value="revoke"><input type="hidden" name="id" value="<?= (int) $s['id'] ?>"><button class="btn btn-ghost btn-sm" type="submit">Keluarkan</button></form><?php endif; ?></li>
             <?php endforeach; ?>
         </ul>
+    </section>
+    <section class="panel">
+        <div class="panel-head"><h2>WhatsApp saya</h2></div>
+        <form method="post" action="/app/account/sessions" class="stack-form">
+            <?= csrf_field() ?><input type="hidden" name="action" value="wa_phone">
+            <?= form_field('wa_phone', 'Nomor WhatsApp (untuk tautan persetujuan)', 'tel', $waPhone, null, ['maxlength' => 20, 'placeholder' => '0812…']) ?>
+            <button class="btn btn-ghost btn-sm" type="submit">Simpan</button>
+        </form>
     </section>
     <?php if ($canIp): ?>
     <section class="panel">

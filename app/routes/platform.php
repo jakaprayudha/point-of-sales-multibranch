@@ -353,6 +353,16 @@ if ($path === '/app/platform/health') {
         }
         redirect('/app/platform/health');
     }
+    if ($method === 'POST' && input('action') === 'restore_check') {
+        try {
+            $r = System::weeklyRestoreCheck(true);
+            Audit::log('platform.restore_checked', null, (int) $user['id'], 'backup', $r['file'], ['ok' => $r['ok'], 'rows' => $r['rows']]);
+            flash($r['ok'] ? 'success' : 'error', $r['ok'] ? "Uji pulih {$r['file']}: {$r['tables']} tabel, " . number_format($r['rows'], 0, ',', '.') . ' baris cocok.' : 'Uji pulih gagal: ' . implode('; ', array_slice($r['mismatch'], 0, 3)));
+        } catch (Throwable $ex) {
+            flash('error', 'Uji pulih gagal: ' . $ex->getMessage());
+        }
+        redirect('/app/platform/health');
+    }
     if ($method === 'POST' && input('action') === 'rotate_log') {
         $name = System::rotateLog();
         Audit::log('platform.log_rotated', null, (int) $user['id'], 'log', $name);

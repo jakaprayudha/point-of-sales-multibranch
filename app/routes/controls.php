@@ -19,6 +19,14 @@ if ($path === '/app/admin/approvals') {
             $deny($user, $module);
         }
         $action = input('action');
+        if ($action === 'quick') {
+            $changed = Settings::save($companyId, ['quick_approval' => input('quick_approval') === '1' ? '1' : '0'], (int) $user['id']);
+            if ($changed) {
+                Audit::log('company.approvals_updated', $companyId, (int) $user['id'], 'settings', null, ['quick_approval' => input('quick_approval') === '1' ? '1' : '0']);
+            }
+            flash('success', 'Pengaturan persetujuan dari HP disimpan.');
+            redirect('/app/admin/approvals#hp');
+        }
         if ($action === 'rules') {
             [$clean, $errors] = Settings::validateApprovals($_POST);
             if (!$errors) {

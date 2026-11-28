@@ -7,6 +7,7 @@ final class Catalog
     public const SELL_MODES = [
         'length' => 'Kain: dijual per meter/yard, stok per roll',
         'unit' => 'Satuan: dijual per pcs',
+        'service' => 'Jasa: tanpa stok (ongkos potong, jahit, obras, ongkir)',
     ];
 
     private const PHOTO_MAX_BYTES = 2_097_152; // 2 MB
@@ -236,6 +237,7 @@ final class Catalog
                 'pattern' => trim((string) ($v['pattern'] ?? '')),
                 'grade' => trim((string) ($v['grade'] ?? '')),
                 'price' => trim(str_replace('.', '', (string) ($v['price'] ?? ''))),
+                'roll_price' => array_key_exists('roll_price', $v) ? trim(str_replace('.', '', (string) $v['roll_price'])) : null,
                 'is_active' => ($v['is_active'] ?? '') === '1' ? 1 : 0,
             ];
             // Baris baru yang benar-benar kosong diabaikan.
@@ -275,6 +277,15 @@ final class Catalog
                 $e[] = 'Harga harus lebih dari 0';
             } else {
                 $row['price'] = $price;
+            }
+            // Harga roll utuh: opsional, harus di bawah harga eceran.
+            if ($row['roll_price'] !== null && $row['roll_price'] !== '') {
+                $rp = Num::parse($row['roll_price'], 2);
+                if ($rp === null || Num::isZero($rp) || ($price !== null && bccomp($rp, $price, 2) >= 0)) {
+                    $e[] = 'Harga roll utuh harus di bawah harga per meter';
+                } else {
+                    $row['roll_price'] = $rp;
+                }
             }
             if ($e) {
                 $rowErrors[$key] = $e;
@@ -338,6 +349,12 @@ final class Catalog
                         is_active, company_id, created_by, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
                     ->execute(array_merge($fields, [$companyId, $user['id'], $user['id'], $now, $now]));
                 $id = (int) $pdo->lastInsertId();
+            }
+            // Harga roll utuh per varian (bila dikirim form).
+            foreach ($variants as $row) {
+                if ($row['roll_price'] !== null) {
+                    $pdo->prepare('UPDATE product_variants SET roll_price = ? WHERE company_id = ? AND sku = ?')->execute([$row['roll_price'] === '' ? null : $row['roll_price'], $companyId, $row['sku']]);
+                }
             }
             // Konsinyasi hanya diubah dari form produk (impor dan pemanggil lain tidak mengirim kolom ini).
             if (array_key_exists('consignment_supplier_id', $in)) {

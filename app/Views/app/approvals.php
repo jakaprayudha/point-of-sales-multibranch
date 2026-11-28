@@ -59,6 +59,17 @@ $v = fn (string $k) => (string) ($values[$k] ?? '');
 <?php endif; ?>
 
 <div class="dash-cols">
+    <?php if ($canManage && $user['scope'] === 'company'): $qa = Settings::get((int) $user['company_id'], 'quick_approval') === '1'; ?>
+    <section class="panel" id="hp">
+        <div class="panel-head"><h2>Persetujuan dari HP</h2><span class="badge <?= $qa ? 'ok' : 'off' ?>"><?= $qa ? 'Aktif' : 'Nonaktif' ?></span></div>
+        <form method="post" action="/app/admin/approvals" class="stack-form">
+            <?= csrf_field() ?><input type="hidden" name="action" value="quick">
+            <label class="check"><input type="checkbox" name="quick_approval" value="1"<?= $qa ? ' checked' : '' ?>> <span>Kirim tautan sekali pakai (berlaku 48 jam) ke email penyetuju, dan WhatsApp bila nomor diisi di Perangkat &amp; Sesi dan gateway aktif</span></label>
+            <button class="btn btn-ghost btn-sm" type="submit">Simpan</button>
+        </form>
+        <p class="small muted">Berlaku untuk PO, void, dan Purchase Request. Tautan hanya untuk penyetuju yang dituju dan tidak bisa dipakai dua kali.</p>
+    </section>
+    <?php endif; ?>
     <section class="panel" id="aturan">
         <div class="panel-head"><h2>Batas persetujuan</h2></div>
         <form method="post" action="/app/admin/approvals" class="stack-form" novalidate data-validate>
