@@ -41,6 +41,10 @@ for s in $SUITES; do
         if [ -f "$W/seeded.sql" ] && [ -n "$(find "$ROOT/database" "$ROOT/app/DemoTransactions.php" "$ROOT/app/Company.php" -newer "$W/seeded.sql" \( -name "*.sql" -o -name DemoTransactions.php -o -name Company.php \) | head -1)" ]; then
             rm -f "$W/seeded.sql"
         fi
+        # Data demo relatif terhadap hari ini: snapshot dari hari lain dibuat ulang agar "kemarin"/"bulan ini" tetap berisi.
+        if [ -f "$W/seeded.sql" ] && [ "$(date -r "$W/seeded.sql" +%Y-%m-%d)" != "$(date +%Y-%m-%d)" ]; then
+            rm -f "$W/seeded.sql"
+        fi
         if [ ! -f "$W/seeded.sql" ]; then
             q "UPDATE branches SET region='Jawa Barat' WHERE code IN ('BDG-01','GDG-PUSAT'); UPDATE branches SET region='DKI Jakarta' WHERE code='JKT-01'"
             php "$ROOT/database/seed-transactions.php" --company=KAIN-NUSA --days=90 --at=07:00 > /dev/null

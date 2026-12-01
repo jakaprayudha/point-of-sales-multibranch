@@ -1,6 +1,7 @@
 <?php
 // Kamus English: teks UI Bahasa Indonesia (persis) => English. {n} angka, {s} teks bebas. Lihat app/Lang.php.
 return [
+    'Dari {s} · {s}. Isi yang benar-benar datang; sisanya tetap terbuka di PO.' => 'From {s} · {s}. Enter what actually arrived; the rest stays open on the PO.',
     'Belum ada shift kasir hari ini.' => 'No cashier shifts today yet.',
     'Belum ada transaksi' => 'No transactions yet',
     'Tidak ada penjualan pada periode ini.' => 'No sales in this period.',

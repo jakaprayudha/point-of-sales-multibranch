@@ -351,6 +351,9 @@ Teks sumber tetap Bahasa Indonesia. `lang/en.php` (±2.000 teks) diterapkan saat
 | Passkey & pemantauan | Akun › Login 2 langkah: tambah passkey (sidik jari/wajah/PIN), lalu login tanpa password. Passkey memenuhi kewajiban login 2 langkah. `/health?token=…` (config `monitor_token`) untuk UptimeRobot/Better Stack (200 sehat, 503 bermasalah). Cron mengirim email ke Super Admin bila backup, uji pulih, atau offsite gagal. |
 | Laporan kustom (`/app/reports/custom`) | Pilih laporan dasar, kolom, filter, urutan, dan jumlah baris, lalu simpan. Bisa dikirim otomatis harian/mingguan/bulanan lewat email (tabel) atau WhatsApp (ringkasan + tautan), dengan hak akses pemilik. |
 
+### Navigasi tanpa reload
+Klik menu sidebar, link `/app/...`, dan form filter (GET) hanya mengganti topbar + konten. Sidebar tidak dimuat ulang, posisi gulirnya tetap, dan URL serta tombol Back/Forward tetap normal. Server menjawab `X-Pjax-Full` untuk halaman yang harus dimuat penuh: layout lain (struk, cetak, kios, login) atau halaman dengan skrip sendiri (POS, form PO/GRN/transfer/produk, opname). Form POST tetap dikirim biasa. Link dengan `data-no-pjax` atau `target` selalu dimuat penuh. Skrip yang perlu berjalan ulang setelah konten berganti bisa mendengarkan event `joinner:page`. Uji: `tests/browser/nav.py`.
+
 ## Pengujian
 Semua uji memakai database terpisah dari `config/config.test.php` (salinan `config.php` dengan `dbname` berakhiran `_test`, `base_url` `http://localhost:8099`, `upload_dir` `storage/uploads-test`, `backup.dir` `storage/backups-test`, `payment.qris.provider` `fake`, `whatsapp.provider` `fake`, dan `error_log_file` `storage/logs-test/php-error.log`). Database utama tidak pernah disentuh.
 ```bash
@@ -400,6 +403,8 @@ Buat subdomain staging (mis. `staging.domainanda.com`) dengan database terpisah,
 - [ ] Impor data awal dari Excel di staging dulu, periksa stok & harga, baru ulangi di produksi.
 
 Situs harus berada di root domain atau subdomain, bukan di subfolder.
+
+**Deploy lewat Git (seluruh repo di document root, mis. Hostinger Git → `public_html` akun):** `.htaccess` di root repo meneruskan semua URL ke `public_html/`, sehingga `app/`, `config/`, `storage/`, `tests/`, dan README tidak bisa diakses dari web. `config/config.php` tidak ada di Git, jadi buat sekali di server (salin dari `config/config.example.php`) lewat File Manager atau SSH.
 
 ## Melihat lead demo
 Buka tabel `leads` melalui phpMyAdmin. Halaman admin untuk lead belum tersedia.

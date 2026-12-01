@@ -1,0 +1,19 @@
+# Cadangan bila seluruh repo terpasang langsung di document root (mis. Git deploy Hostinger ke public_html akun):
+# semua permintaan diteruskan ke public_html/, sehingga app/, config/, database/, storage/, tests/, README, dsb.
+# tidak pernah bisa diakses dari web. Bila document root sudah menunjuk ke public_html/, file ini tidak terpakai.
+Options -Indexes
+DirectoryIndex disabled
+
+<IfModule mod_rewrite.c>
+RewriteEngine On
+# Teruskan header Authorization (REST API /api/v1).
+RewriteCond %{HTTP:Authorization} .
+RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+# Semua URL (termasuk "/" dan /app/...) dilayani dari public_html/; folder repo tidak terjangkau sama sekali.
+RewriteCond %{REQUEST_URI} !^/public_html/
+RewriteRule ^(.*)$ public_html/$1 [L]
+</IfModule>
+
+<IfModule !mod_rewrite.c>
+Require all denied
+</IfModule>

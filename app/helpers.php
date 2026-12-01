@@ -46,6 +46,13 @@ function render(string $page, array $meta, array $data = [], int $status = 200, 
     ob_start();
     require __DIR__ . "/Views/{$file}.php";
     $content = ob_get_clean();
+    // Navigasi tanpa reload (app.js): hanya halaman ber-layout aplikasi tanpa skrip halaman sendiri yang boleh ditukar
+    // di tempat; sisanya (POS, form dokumen, struk, login, dll.) dijawab "muat penuh".
+    header('Vary: X-Pjax', false);
+    if (($_SERVER['HTTP_X_PJAX'] ?? '') === '1' && ($layout !== 'app/layout' || preg_match('/<script(?![^>]*type="application\/json")/i', (string) $content))) {
+        header('X-Pjax-Full: 1');
+        return;
+    }
     if (Lang::current() !== 'id') {
         ob_start();
         require __DIR__ . "/Views/{$layout}.php";
