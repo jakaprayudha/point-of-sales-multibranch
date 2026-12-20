@@ -13,7 +13,7 @@ source ./lib.sh
 [ -f "$JOINNER_CONFIG" ] || { echo "Buat config/config.test.php terlebih dahulu (lihat README)."; exit 2; }
 
 OLD="pos sales products users stock3 purch4"
-NEW="phase5 phase6 phase7 phase8 phase9 phase10 phase11 i18n"
+NEW="phase5 phase6 phase7 phase8 phase9 phase10 phase11 i18n pages"
 SUITES="${*:-$OLD $NEW}"
 
 # Server uji.
@@ -24,6 +24,8 @@ if ! curl -s -o /dev/null "$B/app/login"; then
     for i in $(seq 1 50); do curl -s -o /dev/null "$B/app/login" && break; sleep 0.2; done
 fi
 trap '[ -n "$STARTED" ] && kill $STARTED 2>/dev/null' EXIT
+# Port bisa saja dipakai aplikasi lain: jangan kirim data uji ke sana.
+curl -s "$B/app/login" | grep -q 'Joinner POS' || { echo "Port ${TEST_PORT:-8099} dipakai aplikasi lain. Pakai port lain: TEST_PORT=8110 tests/run.sh"; exit 2; }
 : > "$W/server.log"
 
 restore() { $MYSQL -e "DROP DATABASE IF EXISTS \`$TEST_DB\`; CREATE DATABASE \`$TEST_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
@@ -47,7 +49,7 @@ for s in $SUITES; do
         fi
         if [ ! -f "$W/seeded.sql" ]; then
             q "UPDATE branches SET region='Jawa Barat' WHERE code IN ('BDG-01','GDG-PUSAT'); UPDATE branches SET region='DKI Jakarta' WHERE code='JKT-01'"
-            php "$ROOT/database/seed-transactions.php" --company=KAIN-NUSA --days=90 --at=07:00 > /dev/null
+            php "$ROOT/database/seed-transactions.php" --company=KAIN-NUSA --days=90 --at=07:00 > /dev/null || { echo "Data demo gagal dibuat."; exit 1; }
             mysqldump ${TEST_MYSQL_ARGS:--uroot} --set-gtid-purged=OFF "$TEST_DB" > "$W/seeded.sql"
         fi
         restore "$W/seeded.sql"

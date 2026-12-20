@@ -314,12 +314,12 @@ if ($path === '/app/platform/audit') {
     $stmt->execute($params);
     $total = (int) $stmt->fetchColumn();
     $pages = max(1, (int) ceil($total / $perPage));
-    $page = min($page, $pages);
+    $pageNo = min($pageNo, $pages);
 
     $stmt = $pdo->prepare('SELECT a.id, a.action, a.entity_type, a.created_at, a.meta, a.user_agent,
             actor.name AS actor_name, actor.username AS actor_username, c.name AS company_name,
             COALESCE(tu.username, tc.name, tb.name) AS target_name' . $from . '
-        ORDER BY a.id DESC LIMIT ' . $perPage . ' OFFSET ' . (($page - 1) * $perPage));
+        ORDER BY a.id DESC LIMIT ' . $perPage . ' OFFSET ' . (($pageNo - 1) * $perPage));
     $stmt->execute($params);
     $logs = $stmt->fetchAll();
 
