@@ -16,3 +16,6 @@ storage/uploads/*
 
 # Berkas kerja uji (cookie, snapshot DB, log)
 tests/.work/
+
+# Alamat & user SSH untuk scripts/deploy.sh
+scripts/deploy.env

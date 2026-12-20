@@ -389,6 +389,20 @@ Butuh PHP 8.2+ dengan `pdo_mysql`, `mbstring`, dan `openssl`, Apache/LiteSpeed d
 8. Buka **Platform › System Health** dan pastikan tidak ada masalah (merah).
 9. Atur backup offsite (lihat di atas) dan tekan **Kirim backup terbaru ke offsite** sekali untuk mengujinya.
 
+### Deploy lewat SSH (`scripts/deploy.sh`)
+Untuk server yang sudah terpasang (`config/config.php` dan database sudah ada). Sekali saja: salin `scripts/deploy.env.example` menjadi `scripts/deploy.env` (tidak masuk Git) dan isi alamat server, user, serta kunci SSH.
+
+```bash
+scripts/deploy.sh --dry-run   # lihat yang akan berubah, server tidak diubah
+scripts/deploy.sh             # deploy commit terakhir (minta konfirmasi)
+scripts/deploy.sh 1a2b3c4     # deploy commit tertentu, mis. kembali ke versi sebelumnya
+```
+
+- Hanya isi commit yang dikirim; perubahan yang belum di-commit tidak ikut.
+- Folder kode di server disamakan persis dengan commit. `config/config.php` dan isi `storage/` tidak disentuh.
+- Bila ada migrasi baru, database dibackup ke `storage/backups` di server, lalu migrasi dijalankan. Kembali ke commit lama tidak membatalkan migrasi.
+- Setelah selesai, skrip memeriksa situs dan memastikan `config/` serta `database/` tidak terbuka ke publik.
+
 ### Checklist staging (sebelum produksi)
 Buat subdomain staging (mis. `staging.domainanda.com`) dengan database terpisah, lalu:
 - [ ] Salin backup produksi terbaru ke staging, jalankan `php database/migrate.php`, buka System Health: tidak ada merah.
