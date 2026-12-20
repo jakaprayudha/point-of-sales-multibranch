@@ -11,7 +11,7 @@ $window = fn (string $title) => '<div class="win-bar"><span class="dots" aria-hi
             <h1>Kelola Setiap Meter Kain. <span class="hl">Kendalikan Semua Cabang.</span></h1>
             <p class="hero-lead">Joinner POS membantu bisnis tekstil mengelola penjualan kain, stok per roll, gudang, pembelian, dan puluhan cabang dalam satu sistem terintegrasi. Dari transaksi kasir hingga laporan kantor pusat, seluruh operasional lebih terukur dan mudah dipantau.</p>
             <div class="actions">
-                <a class="btn btn-coral btn-lg" href="/demo" data-track="cta_demo">Minta Demo <?= icon('arrow') ?></a>
+                <a class="btn btn-coral btn-lg" href="<?= e(demo_url()) ?>" target="_blank" rel="noopener" data-track="cta_demo">Minta Demo <?= icon('arrow') ?></a>
                 <a class="btn btn-outline-light btn-lg" href="#fitur" data-track="cta_features">Jelajahi Fitur</a>
             </div>
             <ul class="hero-points">
@@ -168,7 +168,7 @@ $window = fn (string $title) => '<div class="win-bar"><span class="dots" aria-hi
                 <li><b>Sistem memeriksa</b> sisa roll dan menghitung harga.</li>
                 <li><b>Selesaikan pembayaran</b> dan terbitkan struk.</li>
             </ol>
-            <a class="btn btn-primary" href="/demo" data-track="cta_demo">Lihat Demo POS <?= icon('arrow') ?></a>
+            <a class="btn btn-primary" href="<?= e(demo_url()) ?>" target="_blank" rel="noopener" data-track="cta_demo">Lihat Demo POS <?= icon('arrow') ?></a>
         </div>
 
         <figure class="win reveal" aria-label="Contoh layar kasir dengan data demo">

@@ -16,11 +16,11 @@ return [
         'company' => '',
         'email' => '',
         'phone' => '',
-        'whatsapp' => '', // format internasional, angka saja: 62812xxxxxxx
+        'whatsapp' => '', // tujuan tombol Minta Demo, format internasional: 62812xxxxxxx. Kosong = nomor bawaan
         'address' => '',
     ],
 
-    // Email untuk reset password dan notifikasi lead.
+    // Email untuk reset password dan notifikasi.
     //   'log'  : tidak dikirim, ditulis ke storage/logs/mail.log (untuk lokal)
     //   'smtp' : kirim lewat SMTP (disarankan, misalnya akun email di cPanel)
     //   'mail' : fungsi mail() bawaan PHP (sering masuk spam di shared hosting)
@@ -36,9 +36,6 @@ return [
             'password' => '',
         ],
     ],
-
-    // Alamat penerima notifikasi lead demo. Kosongkan untuk menonaktifkan.
-    'sales_email' => '',
 
     // String acak panjang (minimal 32 karakter). Dipakai untuk menyamarkan alamat IP.
     'app_key' => 'GANTI-DENGAN-STRING-ACAK',

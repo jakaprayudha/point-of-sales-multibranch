@@ -23,7 +23,6 @@ if (is_dir(dirname($errorLog)) && is_writable(dirname($errorLog))) {
 date_default_timezone_set('Asia/Jakarta');
 
 require __DIR__ . '/helpers.php';
-require __DIR__ . '/Lead.php';
 require __DIR__ . '/icons.php';
 require __DIR__ . '/Mailer.php';
 require __DIR__ . '/Auth.php';

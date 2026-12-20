@@ -290,64 +290,10 @@ if ($path === '/app' || str_starts_with($path, '/app/')) {
     exit;
 }
 
+// Permintaan demo langsung ke WhatsApp; alamat lama /demo tetap berfungsi.
 if ($path === '/demo') {
-    start_session();
-    $old = [];
-    $errors = [];
-    $formError = '';
-    $status = 200;
-
-    if ($method === 'POST') {
-        $token = $_POST['csrf'] ?? '';
-        [$old, $errors] = Lead::validate($_POST);
-
-        if (!is_string($token) || !hash_equals(csrf_token(), $token)) {
-            $formError = 'Sesi form sudah berakhir. Silakan kirim ulang.';
-            $status = 419;
-        } elseif (($_POST['website'] ?? '') !== '') {
-            // Honeypot terisi: kemungkinan bot. Tidak disimpan.
-            $formError = 'Permintaan tidak dapat diproses.';
-            $status = 422;
-        } elseif ($errors) {
-            $status = 422;
-        } else {
-            try {
-                $ipHash = ip_hash();
-                if (Lead::isRateLimited($ipHash)) {
-                    $formError = 'Terlalu banyak pengiriman. Silakan coba lagi dalam satu jam.';
-                    $status = 429;
-                } else {
-                    $code = Lead::store($old, $ipHash);
-                    Lead::notify($code);
-                    unset($_SESSION['csrf']);
-                    $_SESSION['lead_code'] = $code;
-                    redirect('/demo/terkirim');
-                }
-            } catch (PDOException $ex) {
-                error_log('Gagal menyimpan lead: ' . $ex->getMessage());
-                $formError = 'Permintaan belum berhasil disimpan. Silakan coba beberapa saat lagi.';
-                $status = 500;
-            }
-        }
-    }
-
     header('Cache-Control: no-store');
-    render('demo', [
-        'title' => 'Minta Demo — Joinner POS',
-        'description' => 'Jadwalkan demo Joinner POS untuk bisnis tekstil Anda.',
-        'path' => '/demo',
-    ], compact('old', 'errors', 'formError'), $status);
-    exit;
-}
-
-if ($path === '/demo/terkirim') {
-    start_session();
-    $leadCode = $_SESSION['lead_code'] ?? null;
-    if ($leadCode === null) {
-        redirect('/demo');
-    }
-    header('Cache-Control: no-store');
-    render('demo-sukses', ['title' => 'Permintaan Terkirim — Joinner POS', 'description' => '', 'path' => $path, 'noindex' => true], compact('leadCode'));
+    header('Location: ' . demo_url(), true, 302);
     exit;
 }
 
@@ -361,7 +307,7 @@ if ($path === '/sitemap.xml') {
     header('Content-Type: application/xml; charset=UTF-8');
     echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
     echo '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' . "\n";
-    foreach ([...array_keys($pages), '/demo'] as $p) {
+    foreach (array_keys($pages) as $p) {
         echo '  <url><loc>' . e(url($p)) . "</loc></url>\n";
     }
     echo "</urlset>\n";

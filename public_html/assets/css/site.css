@@ -400,8 +400,6 @@ details p { margin: 0; padding: 0 48px 22px 4px; color: var(--text-2); }
 .footer-end { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; border-top: 1px solid rgba(255, 255, 255, .12); margin-top: 48px; padding-top: 22px; font-size: .84rem; }
 
 /* Forms */
-.demo-layout { display: grid; grid-template-columns: minmax(0, 8fr) minmax(0, 4fr); gap: 32px; align-items: start; }
-.demo-aside { position: sticky; top: 100px; padding: 28px; background: var(--sand-soft); border: 1px solid #E6DCCB; border-radius: 16px; }
 .form { padding: 32px; }
 .form .grid { gap: 0 18px; }
 .field { margin-bottom: 20px; min-width: 0; }
@@ -445,8 +443,7 @@ input:not([type=checkbox]):focus, select:focus, textarea:focus { outline: none; 
     .flow { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 28px; }
     .flow::before { display: none; }
     .timeline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .footer-top, .demo-layout { grid-template-columns: minmax(0, 1fr); }
-    .demo-aside { position: static; }
+    .footer-top { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 960px) {
     /* Tanpa JavaScript, menu tetap tampil sebagai daftar. */

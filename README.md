@@ -420,12 +420,12 @@ Situs harus berada di root domain atau subdomain, bukan di subfolder.
 
 **Deploy lewat Git (seluruh repo di document root, mis. Hostinger Git → `public_html` akun):** `.htaccess` di root repo meneruskan semua URL ke `public_html/`, sehingga `app/`, `config/`, `storage/`, `tests/`, dan README tidak bisa diakses dari web. `config/config.php` tidak ada di Git, jadi buat sekali di server (salin dari `config/config.example.php`) lewat File Manager atau SSH.
 
-## Melihat lead demo
-Buka tabel `leads` melalui phpMyAdmin. Halaman admin untuk lead belum tersedia.
+## Permintaan demo
+Semua tombol "Minta Demo" dan alamat `/demo` membuka WhatsApp (`demo_url()` di `app/helpers.php`). Nomornya bisa diganti lewat `contact.whatsapp` di `config.php`. Tabel `leads` tidak dipakai lagi.
 
 ## Sebelum publikasi
 - [ ] Data kontak resmi diisi di `config.php`
 - [ ] SMTP diatur dan email reset password diuji
 - [ ] Privacy Policy dan Terms ditinjau, dan label draf dihapus
 - [ ] Alat analytics dipilih (event sudah masuk ke `window.dataLayer`)
-- [ ] Form demo dan register diuji di hosting
+- [ ] Tombol minta demo (WhatsApp) dan register diuji di hosting

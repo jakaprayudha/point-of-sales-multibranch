@@ -50,17 +50,4 @@
     document.addEventListener('keydown', function (ev) {
         if (ev.key === 'Escape' && menu.classList.contains('open')) { setMenu(false); button.focus(); }
     });
-
-    var form = document.getElementById('demo-form');
-    if (form) {
-        form.addEventListener('input', function () { track('demo_form_started'); }, { once: true });
-        form.addEventListener('submit', function () {
-            form.querySelector('[type=submit]').disabled = true;
-        });
-        window.addEventListener('pageshow', function () {
-            form.querySelector('[type=submit]').disabled = false;
-        });
-        var invalid = form.querySelector('[aria-invalid="true"]');
-        if (invalid) invalid.focus();
-    }
 })();

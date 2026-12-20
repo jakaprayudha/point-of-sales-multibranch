@@ -52,7 +52,7 @@ $contact = array_filter((array) config('contact', []));
             <?php endforeach; ?>
             <span class="menu-actions">
                 <a class="btn btn-ghost" href="/app/login">Login</a>
-                <a class="btn btn-primary" href="/demo" data-track="cta_demo">Minta Demo</a>
+                <a class="btn btn-primary" href="<?= e(demo_url()) ?>" target="_blank" rel="noopener" data-track="cta_demo">Minta Demo</a>
             </span>
         </nav>
     </div>
@@ -67,7 +67,7 @@ $contact = array_filter((array) config('contact', []));
         <div class="footer-brand">
             <img src="/assets/img/logo-white.svg" alt="Joinner POS" width="168" height="36" loading="lazy">
             <p>Platform POS dan inventory untuk bisnis tekstil multi-cabang: dari potongan kain di kasir hingga laporan kantor pusat.</p>
-            <a class="btn btn-coral" href="/demo" data-track="cta_demo">Minta Demo</a>
+            <a class="btn btn-coral" href="<?= e(demo_url()) ?>" target="_blank" rel="noopener" data-track="cta_demo">Minta Demo</a>
         </div>
         <div class="footer-grid">
             <div>

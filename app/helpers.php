@@ -23,6 +23,13 @@ function url(string $path = '/'): string
     return rtrim((string) config('base_url'), '/') . $path;
 }
 
+/** Tautan WhatsApp untuk minta demo. Nomor bisa diganti lewat contact.whatsapp di config.php. */
+function demo_url(): string
+{
+    $number = preg_replace('/\D/', '', (string) config('contact.whatsapp', '')) ?: '6282166524717';
+    return 'https://wa.me/' . $number . '?text=' . rawurlencode('Halo, saya ingin minta demo Joinner POS untuk bisnis tekstil saya.');
+}
+
 /** URL aset dengan versi berdasarkan waktu ubah, agar cache browser ikut diperbarui. */
 function asset(string $path): string
 {
